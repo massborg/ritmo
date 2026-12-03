@@ -162,7 +162,19 @@ export function lapsToSegments(laps: Lap[], division: Division): Segment[] | und
   return out;
 }
 /** Does this activity look like a HYROX session recorded on a watch? */
-export const looksLikeHyrox = (laps: Lap[] | undefined) => (laps?.filter((l) => l.durationS > 5).length ?? 0) >= HYROX_LAPS;
+/** Laps that may be a HYROX session: 16 or more, pressed at every change. Not the watch's own laps (all the same
+ *  length, as on a 15 km run with 1 km auto-laps), and every other lap is clearly slower: a run, then a station
+ *  (update 6, D6). */
+export const looksLikeHyrox = (laps: Lap[] | undefined) => {
+  const real = (laps ?? []).filter((l) => l.durationS > 5);
+  if (real.length < HYROX_LAPS) return false;
+  const med = (xs: number[]) => { const o = [...xs].sort((a, b) => a - b); return o.length ? o[o.length >> 1] : 0; };
+  const d = real.slice(0, -1).map((l) => l.distanceM), dm = med(d);
+  if (d.every((x) => Math.abs(x - dm) <= Math.max(30, dm * 0.05))) return false;
+  const sp = real.map((l) => l.distanceM / l.durationS);
+  const even = med(sp.filter((_, i) => i % 2 === 0)), odd = med(sp.filter((_, i) => i % 2 === 1));
+  return Math.max(even, odd) > Math.min(even, odd) * 1.3;
+};
 
 // ---------------------------------------------------------------- For the Coach
 
