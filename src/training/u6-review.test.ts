@@ -148,3 +148,15 @@ describe('taper-aware readiness (D7.3)', () => {
     expect(ill.word).not.toBe('Taper: keep it easy');
   });
 });
+
+describe('free workouts do not move the strength plan (D7.4)', () => {
+  it('only a planned session, or the plan\'s workout played in Ritmo, moves progression', async () => {
+    const { movesStrengthPlan } = await import('./strength-load');
+    expect(movesStrengthPlan({ source: 'ritmo', sessionId: 's1' })).toBe(true);
+    expect(movesStrengthPlan({ source: 'manual', sessionId: 's1' })).toBe(true);
+    expect(movesStrengthPlan({ source: 'ritmo' })).toBe(true);
+    expect(movesStrengthPlan({ source: 'free' })).toBe(false);
+    expect(movesStrengthPlan({ source: 'manual' })).toBe(false);
+    expect(movesStrengthPlan(undefined)).toBe(false);
+  });
+});

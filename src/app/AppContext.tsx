@@ -31,7 +31,7 @@ import { fitPlan, plannedNum, weekDoneForPlan, weekTarget, type WeekTarget } fro
 import { applyEdit, resetEdit, type SessionEdit } from '../training/edit-session';
 import { exById, nextAfter, registerCustom, type CustomExercise, type StrengthPlan } from '../training/strength';
 import { sessionMinutes, type HyroxPrefs, type HyroxSession } from '../hyrox/hyrox';
-import { doubleProgression, freeName, newerLogged, nextSessionName, toggleFavourite, type StrengthTemplate, type TemplateExercise } from '../training/strength-load';
+import { movesStrengthPlan, doubleProgression, freeName, newerLogged, nextSessionName, toggleFavourite, type StrengthTemplate, type TemplateExercise } from '../training/strength-load';
 import { activeNiggle, applyBody, areaLabel, injuryMode, painRule, stepNow, type BodyCheckin, type BodyState, DISCLAIMER, redFlags, stepUnlocked, textRedFlags, WHEN_LABEL } from '../training/body';
 import { STRIDE_RULE } from '../training/intervals';
 import { checkIn as injuryCheck, correctDetails, heal, injuryLabel, reopen, startingStep, type CheckResult, type Injury, type InjuryDay, type RunBehaviour } from '../training/injury';
@@ -1233,7 +1233,10 @@ export function AppProvider({ children }: { children: ReactNode }) {
       const progress = { ...(d.profile.strength?.progress ?? {}) };
       const at = new Date().toISOString();
       const unit = d.profile.strength?.units ?? 'kg';
-      for (const x of e.strength.exercises) {
+      // Only the plan's own sessions move the plan (update 6, D7.4): a free workout or a saved workout of the same
+      // exercises is kept in the history, but "last time", the next target and the progression stay as they were
+      const planned = movesStrengthPlan(e.strength);
+      for (const x of planned ? e.strength.exercises : []) {
         // A session logged for an earlier day than the newest one of this exercise is history only: "last time" and
         // the next target stay those of the newest session
         if (newerLogged(d.profile.log, x.id, e.date)) continue;

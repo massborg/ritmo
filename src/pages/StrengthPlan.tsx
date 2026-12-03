@@ -5,7 +5,7 @@ import { Link } from 'react-router-dom';
 import { useApp } from '../app/AppContext';
 import { AppHeader } from '../components/app';
 import { blockOf, exById, resolveStrength, ROUTINE_TITLE, skippedInARow, targetFor, WEEK_FOCUS, type BlockWeek } from '../training/strength';
-import { exerciseSummary, sessionSummary, showLoad, showVolume, type WeightUnit } from '../training/strength-load';
+import { movesStrengthPlan, exerciseSummary, sessionSummary, showLoad, showVolume, type WeightUnit } from '../training/strength-load';
 import { ExerciseHistory } from '../components/StrengthBits';
 import { longDate, parseYmd, ymd } from '../lib/format';
 
@@ -31,11 +31,13 @@ export default function StrengthPlan() {
     return { routine, title: ROUTINE_TITLE[routine], rows: cols[0].map((_, i) => cols.map((c) => cell(c[i]))) };
   });
   // The newest session that has exercises (a hand-logged class has none, and nothing to tap)
-  const last = logs.find((e) => e.strength!.exercises.length > 0) ?? logs[0];
+  // The last session of the plan: free workouts are in History, they do not move the plan (update 6, D7.4)
+  const planLogs = logs.filter((e) => movesStrengthPlan(e.strength));
+  const last = planLogs.find((e) => e.strength!.exercises.length > 0) ?? planLogs[0];
   // A long wait for the next session is explained (update 4): a race or taper, or how the week is laid out
   const gapWhy = (() => {
     if (!next) return undefined;
-    const lastDate = [logs[0]?.date, ...(plan?.sessions ?? []).filter((x) => x.strengthPlan && x.date < t).map((x) => x.date)].filter(Boolean).sort().pop();
+    const lastDate = [planLogs[0]?.date, ...(plan?.sessions ?? []).filter((x) => x.strengthPlan && x.date < t).map((x) => x.date)].filter(Boolean).sort().pop();
     if (!lastDate) return undefined;
     const gap = Math.round((parseYmd(next.date).getTime() - parseYmd(lastDate).getTime()) / 86400000);
     if (gap <= 8) return undefined;
