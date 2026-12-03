@@ -27,6 +27,12 @@ export function durationWords(s: number): string {
   return m ? `${h} h ${m} min` : `${h} h`;
 }
 
+/** A length of time in words, never like a clock: "20 min", "1 h 05 min" (update 6, D4) */
+export function minutesText(s: number): string {
+  const m = Math.max(0, Math.round(s / 60));
+  return m < 60 ? `${m} min` : `${Math.floor(m / 60)} h ${String(m % 60).padStart(2, '0')} min`;
+}
+
 /** pace in seconds per km -> "4:35/km" or per mile */
 export function pace(sPerKm: number, u: Units, withUnit = true): string {
   if (!isFinite(sPerKm) || sPerKm <= 0) return '–';
@@ -153,3 +159,6 @@ export function localise(text: string, u: Units): string {
     .replace(/(\d+:\d\d)\/km/g, (_, a) => `${fmt(toMi(sec(a)))}/mi`)
     .replace(/(\d+(?:\.\d+)?) ?km\b/g, (_, n) => { const m = Number(n) / 1.609344; return `${m.toFixed(m >= 20 ? 0 : 1)} mi`; });
 }
+
+/** "Ryan" from "Ryan Example": how the Coach greets (update 6, D7.6) */
+export const firstName = (name: string | undefined): string => (name ?? '').trim().split(/\s+/)[0] ?? '';

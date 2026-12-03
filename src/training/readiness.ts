@@ -3,6 +3,7 @@
 // show the same number, band word and sentence. It only ever suggests: nothing in the plan changes unless the runner
 // taps a swap.
 import type { Activity, PlannedSession, Profile, Race, SessionFeedback, SessionType } from '../lib/types';
+import { fastText, type HiddenWork } from './hidden-work';
 import { dist, parseYmd, ymd } from '../lib/format';
 import { EASY_FAMILY, QUALITY_TYPES, SESSION_SHORT } from './analysis';
 import { acwr, type LoadDay, type Readiness } from './load';
@@ -33,6 +34,8 @@ export interface ReadinessScore {
   score?: number;
   band: ReadinessBand;
   word: string;
+  /** Set in the 7 days before an A or B race (update 6): the word and line are the taper's, whatever the score */
+  taper?: { days: number; race: string };
   /** Eight words at most, for the strip */
   line: string;
   /** Two short sentences, for the breakdown */
@@ -59,6 +62,8 @@ export function readinessScore(o: {
   feedback: SessionFeedback[];
   profile: Profile;
   typeOf: (a: Activity) => SessionType;
+  /** Fast running hidden inside an easy run (update 6, D7.1): such a run is a hard day */
+  hidden?: (a: Activity) => HiddenWork | undefined;
   zones?: { zone: number; min: number; max: number }[];
   paces?: TrainingPaces;
   todaySession?: PlannedSession;
@@ -97,7 +102,7 @@ export function readinessScore(o: {
 
   // 2) Recovery since the last hard session
   const endOf = (a: Activity) => new Date(a.startTime).getTime() + (a.durationS || a.movingS) * 1000;
-  const isHard = (a: Activity) => HARD_TYPES.includes(typeOf(a)) || (!o.hrSuspect && !!a.avgHr && !!o.zones && zoneOf(a.avgHr, o.zones) >= 4);
+  const isHard = (a: Activity) => HARD_TYPES.includes(typeOf(a)) || !!o.hidden?.(a) || (!o.hrSuspect && !!a.avgHr && !!o.zones && zoneOf(a.avgHr, o.zones) >= 4);
   const lastHard = activities.filter((a) => endOf(a) <= now.getTime() && now.getTime() - endOf(a) < 14 * 86400000 && isHard(a)).sort((a, b) => endOf(b) - endOf(a))[0];
   // A HYROX simulation or race recorded in Ritmo is a hard session too. It is kept in the log, not with the runs.
   const hyroxHard = (profile.log ?? []).filter((e) => e.kind === 'hyrox' && !!e.hyrox && ['full', 'half_front', 'half_back', 'race'].includes(e.hyrox.mode))
@@ -108,7 +113,8 @@ export function readinessScore(o: {
     const h = (now.getTime() - hardEnd) / 3600000;
     const when = h < 24 ? `${Math.max(1, Math.round(h))} hours ago` : `${Math.round(h / 24)} day${Math.round(h / 24) === 1 ? '' : 's'} ago`;
     const short = lastHard ? SESSION_SHORT[typeOf(lastHard)] : undefined;
-    const what = hyroxHard && hyroxHard.end === hardEnd ? hyroxHard.what : short && short !== 'easy run' && short !== 'long run' ? short : 'run at a hard effort';
+    const hid = lastHard ? o.hidden?.(lastHard) : undefined;
+    const what = hyroxHard && hyroxHard.end === hardEnd ? hyroxHard.what : hid && !HARD_TYPES.includes(typeOf(lastHard!)) ? `easy run with ${fastText(hid, profile.units ?? 'km')}` : short && short !== 'easy run' && short !== 'long run' ? short : 'run at a hard effort';
     if (h < 24) factors.push({ key: 'recovery', name: 'Recovery', value: 'Under 24 h', tone: 'bad', effect: -20, explain: `Your last hard session (${what}) was ${when}.` });
     else if (h < 48) factors.push({ key: 'recovery', name: 'Recovery', value: '24–48 h', tone: 'warn', effect: -8, explain: `Your last hard session (${what}) was ${when}.` });
     else factors.push({ key: 'recovery', name: 'Recovery', value: 'Recovered', tone: 'good', effect: 0, explain: `Your last hard session (${what}) was ${when}.` });
@@ -207,6 +213,18 @@ export function readinessScore(o: {
     swap = { kind: 'easy', sessionId: s.id, label: 'Swap to easy', km };
   }
   const lessAccurate = !ci || !!o.simple;
+  // The 7 days before an A or B race (update 6, D7.3): whatever the score, the advice is the taper's. A high score
+  // is not a reason to train hard now, and a low one is normal after the last sessions. Illness and warning signs
+  // keep their own words.
+  const taper = o.race && o.race.priority !== 'C' && daysToRace != null && daysToRace >= 1 && daysToRace <= 7 && !redFlag && !ill;
+  if (taper) {
+    const inDays = `Race in ${daysToRace} day${daysToRace === 1 ? '' : 's'}`;
+    const taperLine = doneToday ? `${inDays}: today's work is done.`
+      : s?.type === 'rest' || !s ? `${inDays}: rest and stay fresh.`
+        : quality ? `${inDays}: short and sharp only.` : `${inDays}: keep it easy.`;
+    const taperLead = `${o.race!.name} is in ${daysToRace} day${daysToRace === 1 ? '' : 's'}. The training is done: nothing you add now makes you fitter by race day, and fresh legs matter most.`;
+    return { score, band, word: 'Taper: keep it easy', line: taperLine, summary: `${taperLead}${worst && worst.key !== 'race' ? ` ${worst.explain}` : ''}`, factors, baseline: READINESS_BASELINE, lessAccurate, swap, taper: { days: daysToRace!, race: o.race!.name } };
+  }
   return { score, band, word: BAND_WORD[band], line, summary, factors, baseline: READINESS_BASELINE, lessAccurate, swap };
 }
 

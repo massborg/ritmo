@@ -86,8 +86,13 @@ export default function Insights() {
 
   // Zones and balance over last 4 weeks
   const last28 = acts.filter((a) => { const d = daysBetween(new Date(a.startTime), today); return d >= 0 && d < 28; });
+  // From each run's heart-rate track; a run with only an average heart rate counts whole in that zone, as an
+  // estimate (update 6, D7.5)
+  let estimated = 0;
   const zt = last28.reduce((acc, a) => {
-    const z = a.streams?.length ? zoneTime(a.streams, zones) : (a.derived?.hrh ?? bands?.get(a.id)) ? zoneTimeFromHistogram((a.derived?.hrh ?? bands?.get(a.id))!, (hr) => zoneOf(hr, zones)) : undefined;
+    const fromTrack = a.streams?.some((p) => p.hr) ? zoneTime(a.streams, zones) : (a.derived?.hrh ?? bands?.get(a.id)) ? zoneTimeFromHistogram((a.derived?.hrh ?? bands?.get(a.id))!, (hr) => zoneOf(hr, zones)) : undefined;
+    let z = fromTrack?.some((v) => v > 0) ? fromTrack : undefined;
+    if (!z && a.avgHr) { estimated++; z = [0, 0, 0, 0, 0].map((_, i) => (i === zoneOf(a.avgHr!, zones) - 1 ? a.movingS : 0)); }
     return z ? z.map((v, i) => v + acc[i]) : acc;
   }, [0, 0, 0, 0, 0]);
   const balance = easyHardBalance({ activities: acts, typeOf, sessions: (plan?.sessions ?? []).map((x) => ({ ...x, phase: PHASE_LABEL[x.phase].toLowerCase() })), today });
@@ -200,7 +205,7 @@ export default function Insights() {
       </div>
 
       <div className="grid-2">
-        <section className="card stack" aria-labelledby="zones"><h2 id="zones" className="title">Time in each zone</h2><p className="caption">Last 4 weeks, runs with heart rate</p>{zt.some((v) => v > 0) ? <ZoneBar seconds={zt} /> : <p className="muted">{acts.some((a) => a.avgHr) ? 'No heart rate data in the last 4 weeks.' : 'Zones need heart rate from a watch or chest strap. Upload a file from your watch to see them.'}</p>}</section>
+        <section className="card stack" aria-labelledby="zones"><h2 id="zones" className="title">Time in each zone</h2><p className="caption">Last 4 weeks, runs with heart rate{estimated ? ` · ${estimated} run${estimated === 1 ? '' : 's'} estimated from average heart rate` : ''}</p>{zt.some((v) => v > 0) ? <ZoneBar seconds={zt} /> : <p className="muted">{acts.some((a) => a.avgHr) ? 'No runs with heart rate in the last 4 weeks.' : 'Zones need heart rate from a watch or chest strap. Upload a file from your watch to see them.'}</p>}</section>
         {stage.predictions && est.tpace.some((x) => x != null) && (
           <section className="card stack" aria-labelledby="tp"><h2 id="tp" className="title">Threshold pace</h2><p className="caption">Per {U}, last 24 months, from your fitness each month. Lower is faster.</p>
             <LineChart labels={est.labels} every={4} format={(v) => pace(v, 'km', false)} series={[{ name: 'Threshold pace', values: est.tpace, color: 'var(--brand)' }]} /></section>

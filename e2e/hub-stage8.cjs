@@ -76,7 +76,7 @@ async function signUp(page, mock, email) {
   await page.goto(`${APP}/hub`); await page.waitForTimeout(1200);
   await page.locator('#hub-name').fill('Sam R');
   await page.getByRole('button', { name: 'Yes, share my runs on the Hub' }).click(); await page.waitForTimeout(1200);
-  for (const c of ['Following', 'Everyone', 'Your runs']) check(await page.getByRole('group', { name: 'Show runs from' }).getByRole('button', { name: c }).isVisible(), `feed filter "${c}"`);
+  for (const c of ['Following', 'Everyone', 'You']) check(await page.getByRole('group', { name: 'Show posts from' }).getByRole('button', { name: c, exact: true }).isVisible(), `feed filter "${c}"`);
   const week = page.locator('.hub-week');
   check(await week.isVisible() && /Your week/.test(await week.innerText()), 'the "Your week" card shows');
   check(await week.locator('.hub-week-bar.today').count() === 1, 'today is the orange bar');
@@ -90,7 +90,7 @@ async function signUp(page, mock, email) {
   const cp = mock.state.tables.posts.find((p) => p.user_id === uid && p.stats?.type === 'challenge');
   check(!!cp && cp.visibility === 'followers' && !cp.activity_id, 'the badge is posted to followers when shared');
   await page.getByRole('button', { name: 'Feed', exact: true }).click(); await page.waitForTimeout(400);
-  await page.getByRole('button', { name: 'Your runs' }).click(); await page.waitForTimeout(900);
+  await page.getByRole('group', { name: 'Show posts from' }).getByRole('button', { name: 'You', exact: true }).click(); await page.waitForTimeout(900);
   check(await page.locator('article.hub-post .hub-badge-post').count() === 1, 'the challenge post shows as a badge');
 
   // ---- Clubs ----

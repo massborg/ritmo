@@ -92,7 +92,7 @@ const check = (ok, name) => { console.log(`${ok ? 'PASS' : 'FAIL'}  ${name}`); o
   await shot('02-builder');
   await page.getByRole('button', { name: 'Save as a workout' }).click();
   await page.locator('#sf-name').fill('Leg day');
-  await page.getByRole('button', { name: 'Save workout' }).click(); await page.waitForTimeout(400);
+  if (await page.locator('#sp-took').count() && await page.locator('#sp-took').inputValue() === '') { await page.locator('#sp-took').fill('30'); await page.locator('#sp-took').blur(); } await page.getByRole('button', { name: 'Save workout' }).click(); await page.waitForTimeout(400);
   check(await page.locator('.template-card').count() === 1 && /Leg day/.test(await page.locator('.template-card').innerText()) && /3 exercises · about \d+ min/.test(await page.locator('.template-card').innerText()), 'saved as "Leg day": a card with its exercises, time and Start');
   // Duplicate twice, star: at most 2
   for (let i = 0; i < 2; i++) { await page.getByRole('button', { name: 'More for Leg day', exact: true }).click(); await page.getByRole('button', { name: 'Duplicate' }).click(); await page.waitForTimeout(250); }
@@ -153,7 +153,7 @@ const check = (ok, name) => { console.log(`${ok ? 'PASS' : 'FAIL'}  ${name}`); o
   check(/Workout done/.test(main) && /2 × 12 · 18 kg/.test(main) && /Volume\s*432 kg/.test(main) && /Best set: Goblet squat, 18 kg × 12\. Estimated 1-rep max 25\.2 kg/.test(main), 'the summary shows weight with reps ("2 × 12 · 18 kg"), volume, best set and estimated 1-rep max');
   await shot('05-summary');
   await page.getByRole('button', { name: '6', exact: true }).click();
-  await page.getByRole('button', { name: 'Save workout' }).click(); await page.waitForTimeout(3000);
+  if (await page.locator('#sp-took').count() && await page.locator('#sp-took').inputValue() === '') { await page.locator('#sp-took').fill('30'); await page.locator('#sp-took').blur(); } await page.getByRole('button', { name: 'Save workout' }).click(); await page.waitForTimeout(3000);
   let entry = (profile().log ?? []).filter((e) => e.kind === 'strength').at(-1);
   const gs = entry?.strength.exercises.find((x) => x.id === 'goblet-squat');
   check(entry?.strength.source === 'free' && !!entry.strength.templateId && entry.strength.notes === 'Felt strong', "saved as a strength activity with source 'free', its saved workout and the note");
@@ -161,7 +161,7 @@ const check = (ok, name) => { console.log(`${ok ? 'PASS' : 'FAIL'}  ${name}`); o
   const band = entry?.strength.exercises.find((x) => /row/i.test(x.name));
   check(band?.sets[0].loadType === 'band' && band.sets[0].band === 'heavy' && band.sets[0].load === undefined, 'a band set stores the band, not a weight');
   check(profile().strength.templates.find((t) => t.name === 'Leg day').lastUsedAt, 'the saved workout remembers when it was last used');
-  check(/\+1 rep: 13 reps at 18 kg/.test(profile().strength.progress['goblet-squat'].target.note), `double progression: reps first (${profile().strength.progress['goblet-squat'].target?.note})`);
+  check(/\+1 rep: 13 reps at 18 kg/.test(profile().strength.freeProgress['goblet-squat'].target.note), `double progression: reps first (${profile().strength.freeProgress['goblet-squat'].target?.note})`);
 
   // ---- Next time: last time, and the suggested increase
   await page.goto(`${APP}/strength`); await page.waitForTimeout(1500);
@@ -174,8 +174,8 @@ const check = (ok, name) => { console.log(`${ok ? 'PASS' : 'FAIL'}  ${name}`); o
   for (let i = 0; i < 2; i++) { await page.getByRole('button', { name: 'Set done' }).click(); await page.getByRole('button', { name: 'Skip' }).click(); }
   await page.getByRole('button', { name: 'Finish workout' }).click();
   await page.getByRole('button', { name: '6', exact: true }).click();
-  await page.getByRole('button', { name: 'Save workout' }).click(); await page.waitForTimeout(3000);
-  const t2 = profile().strength.progress['goblet-squat'].target;
+  if (await page.locator('#sp-took').count() && await page.locator('#sp-took').inputValue() === '') { await page.locator('#sp-took').fill('30'); await page.locator('#sp-took').blur(); } await page.getByRole('button', { name: 'Save workout' }).click(); await page.waitForTimeout(3000);
+  const t2 = profile().strength.freeProgress['goblet-squat'].target;
   check(t2.load === 20.5 && t2.reps === 10 && /Add load: 20\.5 kg for 10 reps/.test(t2.note), `at the top of the range the load goes up and reps drop back (${t2.note})`);
 
   // ---- The strength plan's Last session, and the history chart

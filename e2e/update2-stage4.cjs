@@ -71,7 +71,7 @@ function gpx(startIso, km, paceS) {
   await A.goto(`${APP}/hub`);
   await A.getByText('Share your runs on the Hub?').waitFor({ timeout: 15000 });
   const optText = await A.locator('main').innerText();
-  check(/Your runs are posted automatically, to your followers\. Runs from Strava never are/.test(optText), 'joining explains automatic posting, and that Strava runs never are');
+  check(/are posted automatically, to your followers\./.test(optText) && /Nothing from Strava is ever posted/.test(optText), 'joining explains automatic posting, and that Strava runs never are');
   check(await A.getByRole('checkbox', { name: 'Post my runs automatically' }).isChecked(), '"Post my runs automatically" is on by default');
   await join(A, 'Lena Żammit');
   await A.waitForTimeout(4000);

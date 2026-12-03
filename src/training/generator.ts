@@ -6,6 +6,7 @@ import { ROUTINE_TITLE, type Intensity, type Routine } from './strength';
 import type { Phase, Plan, PlannedSession, PlanWeek, Profile, Race, SessionStep, SessionType, TrainingSettings } from '../lib/types';
 import { addDays, DAY_NAMES, daysBetween, distanceLabel, duration, pace, parseYmd, startOfWeek, uid, weekday, ymd } from '../lib/format';
 import { predictTime, type TrainingPaces } from './fitness';
+import { applyRaces } from './multi-race';
 import { EQUIPMENT, hyroxRunPace, planGoal, stationBlocks, stationExercises, type HyroxGoal } from '../hyrox/plan-goal';
 
 const P = (s: number) => pace(s, 'km', false);
@@ -127,6 +128,32 @@ export function weekRoles(s: Pick<Resolved, 'available' | 'daysPerWeek' | 'longD
 
 // ---------------------------------------------------------------------------
 // Splitting weekly volume across sessions
+/** Easy runs of different lengths (also shown in the "typical week" on Goals, update 6): shorter the day after a
+ *  hard day or the long run, longer otherwise, keeping the week's total and every run under `eMax`. Returns a
+ *  multiplier of the even easy distance for each easy day (0 = Monday). */
+export function easyWeights(roles: readonly string[], easyKm: number, eMax: number): Map<number, number> {
+  const easyIdx = [...Array(7).keys()].filter((d) => roles[d] === 'easy');
+  const afterHard = (d: number) => ['q1', 'q2', 'long'].includes(roles[(d + 6) % 7]);
+  const easyWeight = new Map<number, number>();
+  const short = easyIdx.filter(afterHard), long = easyIdx.filter((d) => !afterHard(d));
+  let a = 0.2;
+  if (short.length && long.length) {
+    const up = (wa: number) => 1 + (wa * short.length) / long.length;
+    while (a > 0 && easyKm * up(a) > eMax) a -= 0.05;
+    a = Math.max(0, a);
+    // Every easy run already at its longest (update 6, D7.6): the day after hard work is still 10% shorter, and the
+    // week ends a little under its target, which is better than a hard day followed by the longest easy run
+    const atCap = a < 0.05;
+    short.forEach((d) => easyWeight.set(d, atCap ? 0.9 : 1 - a));
+    long.forEach((d) => easyWeight.set(d, atCap ? 1 : up(a)));
+  } else if (easyIdx.length >= 2) {
+    // no hard days to lean on: alternate a little shorter and longer
+    const sp = easyKm * 1.15 > eMax ? 0 : 0.15;
+    easyIdx.forEach((d, i) => easyWeight.set(d, easyIdx.length % 2 && i === easyIdx.length - 1 ? 1 : i % 2 ? 1 + sp : 1 - sp));
+  }
+  return easyWeight;
+}
+
 export interface Caps { longKm: number; qualityKm: number; easyKm: number }
 
 export function sessionCaps(r: Resolved, paces: TrainingPaces): Caps {
@@ -628,25 +655,8 @@ function generateOne(input: GenInput): GenResult {
 
     // Easy runs of different lengths: shorter the day after a hard day or the long run, longer otherwise,
     // keeping the week's total and every run within its length cap.
-    const easyIdx = [...Array(7).keys()].filter((d) => roles[d] === 'easy');
-    const afterHard = (d: number) => ['q1', 'q2', 'long'].includes(roles[(d + 6) % 7]);
     const eMax = Math.min(caps.easyKm, 0.35 * vol);
-    const easyWeight = new Map<number, number>();
-    {
-      const short = easyIdx.filter(afterHard), long = easyIdx.filter((d) => !afterHard(d));
-      let a = 0.2;
-      if (short.length && long.length) {
-        const up = (wa: number) => 1 + (wa * short.length) / long.length;
-        while (a > 0 && split.easyKm * up(a) > eMax) a -= 0.05;
-        a = Math.max(0, a);
-        short.forEach((d) => easyWeight.set(d, 1 - a));
-        long.forEach((d) => easyWeight.set(d, up(a)));
-      } else if (easyIdx.length >= 2) {
-        // no hard days to lean on: alternate a little shorter and longer
-        const sp = split.easyKm * 1.15 > eMax ? 0 : 0.15;
-        easyIdx.forEach((d, i) => easyWeight.set(d, easyIdx.length % 2 && i === easyIdx.length - 1 ? 1 : i % 2 ? 1 + sp : 1 - sp));
-      }
-    }
+    const easyWeight = easyWeights(roles, split.easyKm, eMax);
 
     for (let d = 0; d < 7; d++) {
       const dateD = addDays(ws, d);
@@ -825,22 +835,13 @@ function generateOne(input: GenInput): GenResult {
     const c = sessions.filter((x) => x.type === 'easy' && (() => { const d = daysBetween(parseYmd(x.date), raceDate); return d >= 2 && d <= 5; })()).sort((a, b) => b.date.localeCompare(a.date))[0];
     if (c) Object.assign(c, { title: 'Easy run and light station run-through', hyrox: { kind: 'run_through' as const }, purpose: 'An easy run, then walk through each station once at a light effort: a few pulls on the SkiErg and rower, one short sled length, 10 lunges, 10 wall balls. Rehearse the movements, do not train them.' });
   }
-  // B and C races inside the plan: the race replaces that day; a B race gets two easy days before; the day after is easy or rest
-  for (const o of input.otherRaces ?? []) {
-    const i = sessions.findIndex((x) => x.date === o.date);
-    if (i < 0 || sessions[i].type === 'race') continue;
-    const sess = raceDay(o.date, o, paces);
-    sess.phase = sessions[i].phase;
-    sess.purpose = o.priority === 'B' ? 'A tune-up race: run it hard, it is great practice and a fitness check.' : 'A training race: treat it as a hard session, not an all-out effort.';
-    sessions[i] = sess;
-    const soften = (j: number, why: string) => {
-      const x = sessions[j];
-      if (!x || x.type === 'rest' || x.type === 'race' || !HARD_TYPES.includes(x.type)) return;
-      sessions[j] = { ...easyRun(x.date, Math.min(10, x.distanceM / 1000 * 0.7), x.phase, { paces, race }, { why }), id: x.id };
-    };
-    soften(i - 1, `Easy the day before ${o.name}.`);
-    if (o.priority === 'B') soften(i - 2, `Easy two days before ${o.name}, a short taper for a tune-up race.`);
-    soften(i + 1, `Easy the day after ${o.name}, to recover.`);
+  // B and C races inside the plan (update 6, D5): only the days around each one change; see multi-race.ts
+  if (input.otherRaces?.length) {
+    const res = applyRaces({ sessions, weeks, others: input.otherRaces, aRace: race, today: ymd(start), paces,
+      easy: (date, km, phase, why, title) => easyRun(date, km, phase, { paces, race }, { why, title }),
+      rest: (date, phase, why) => restDay(date, phase, why) });
+    for (const c of res.changes) plan.changes.push({ id: `race:${c.raceId}`, at: new Date().toISOString(), reason: 'race', summary: c.summary });
+    warnings.push(...res.warnings);
   }
 
   // An injury noted in the profile (or an open care plan) changes the start of the plan: no hard sessions and
@@ -922,7 +923,7 @@ export function validatePlan(plan: Plan, paces: TrainingPaces): string[] {
     if (partialFirst || runs.length < 3 || total === 0 || runs.some((s) => s.type === 'race' || s.phase === 'taper')) continue;
     // A marathon or half-marathon long run may be a larger share (see LONG_TARGET)
     const lim = (s: PlannedSession) => (s.type === 'long' && plan.goal !== 'hyrox' ? Math.max(MAX_SHARE, ...Object.values(LONG_TARGET).map((x) => x.share)) : s.hyrox ? HX_KEY_SHARE : MAX_SHARE);
-    for (const s of runs) if (!s.hyrox?.kind.startsWith('sim') && s.distanceM > total * lim(s) + 500) out.push(`${s.date} ${s.title}: ${Math.round(s.distanceM / total * 100)}% of the week of ${wk}`);
+    for (const s of runs) if (!s.hyrox?.kind.startsWith('sim') && s.forRace?.what !== 'race' && s.distanceM > total * lim(s) + 500) out.push(`${s.date} ${s.title}: ${Math.round(s.distanceM / total * 100)}% of the week of ${wk}`);
   }
   const sorted = [...plan.sessions].sort((a, b) => a.date.localeCompare(b.date));
   for (let i = 1; i < sorted.length; i++) {

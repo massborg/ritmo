@@ -262,9 +262,9 @@ function RacesTab() {
           {!rr && <p className="caption">{stage.predictions ? 'Add a goal time to compare it with Ritmo\'s estimate.' : `Ritmo's estimate appears after a race or time trial. ${stage.next}`}</p>}
           <div className="row wrap"><Link to={`/race/${aRace.id}/day`} className="btn btn-primary">Race plan</Link><Link to={`/race/${aRace.id}`} className="btn">Edit goal</Link></div>
         </section>
-      ) : <Empty title="No race yet" action={<Link to="/race/new" className="btn btn-primary">Add a race</Link>}>Add a race and Ritmo builds your plan towards it.</Empty>}
+      ) : <Empty title="No race yet" action={<Link to="/races/add" className="btn btn-primary">Add a race</Link>}>Add a race and Ritmo builds your plan towards it.</Empty>}
 
-      {aRace && <Link to="/race/new" className="btn" style={{ alignSelf: 'flex-start' }}><Plus size={18} strokeWidth={2} aria-hidden="true" />Add a race</Link>}
+      {aRace && <div className="row wrap"><Link to="/races/add" className="btn"><Plus size={18} strokeWidth={2} aria-hidden="true" />Add a race</Link><Link to="/races" className="btn">Your races</Link></div>}
       {upcoming.length > 0 && (
         <section className="stack-sm" aria-labelledby="upcoming-h"><h2 id="upcoming-h" className="title">Coming up</h2>
           <ul className="group">{upcoming.map((r) => <li key={r.id}><Link to={`/race/${r.id}`} className="list-item row-between"><span className="stack-sm" style={{ gap: 0 }}><span className="label">{r.name}</span><span className="caption">{distanceLabel(r.distanceM)} · {parseYmd(r.date).getDate()} {MONTHS[parseYmd(r.date).getMonth()]} {r.date.slice(0, 4)}</span></span><span className={`tag ${r.priority === 'A' ? 'tag-accent' : ''}`}>{r.priority}</span></Link></li>)}</ul>

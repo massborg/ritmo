@@ -51,6 +51,19 @@ export function Sheet({ open, onClose, title, children, footer }: { open: boolea
   );
 }
 
+/** A yes or no question in the app's own sheet, in place of the browser's pop-up (update 6, D1) */
+export function ConfirmSheet({ open, title, children, confirm, danger, onConfirm, onClose }: { open: boolean; title: string; children?: ReactNode; confirm: string; danger?: boolean; onConfirm: () => void; onClose: () => void }) {
+  return (
+    <Sheet open={open} onClose={onClose} title={title}
+      footer={<div className="row" style={{ gap: 8 }}>
+        <button type="button" className="btn" style={{ flex: 1 }} onClick={onClose}>Cancel</button>
+        <button type="button" className={`btn ${danger ? 'btn-danger' : 'btn-primary'}`} style={{ flex: 1 }} data-autofocus onClick={onConfirm}>{confirm}</button>
+      </div>}>
+      {children && <div className="muted">{children}</div>}
+    </Sheet>
+  );
+}
+
 /** A month calendar. Marks optional dates (e.g. sessions) with a dot. */
 export function MonthCalendar({ value, onChange, min, marks }: { value?: string; onChange: (d: string) => void; min?: string; marks?: Set<string> }) {
   const [cursor, setCursor] = useState(() => (value ? parseYmd(value) : new Date()));

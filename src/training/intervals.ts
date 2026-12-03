@@ -10,9 +10,19 @@
 // They are found before the interval set, never join it, and are left out of its averages, count and fastest rep.
 // The runner can mark any part as warm-up, stride, interval, recovery or cool-down; that is kept with the run.
 // Reps are never judged against the easy-pace band; strides just get a consistency note.
+// Update 6 (2 Dec), D6, after three runs that were read wrongly:
+//   - a rep is not cut in two by a brief slow-down (a turn, traffic, a GPS wobble): the two parts are joined and the
+//     slow-down is noted on the rep
+//   - an interval rep is at least 45 s; shorter efforts are strides, a set of their own, or nothing
+//   - a long stretch clearly faster than easy pace is a steady or tempo block, never a "cool-down"; a cool-down is
+//     slower than the work and comes after it
+//   - reps of the same length are one set ("20 × 23 s"); strides are a small group before or after a different set
+//   - with laps, a rep lap is clearly faster (15%) than the recovery laps; standing laps are never reps, recovery
+//     laps next to each other are one row, and one below walking speed shows "standing"
+//   - "Even reps" is only said when the paces are within 3%
 import type { Activity, Lap, StreamPoint } from '../lib/types';
 
-export type SegmentKind = 'warmup' | 'run' | 'recovery' | 'cooldown' | 'split' | 'stride';
+export type SegmentKind = 'warmup' | 'run' | 'recovery' | 'cooldown' | 'split' | 'stride' | 'steady';
 export interface Segment {
   kind: SegmentKind;
   /** Rep or split number (1-based) for runs and splits */
@@ -30,7 +40,17 @@ export interface Segment {
   of?: 'strides';
   /** Marked by the runner */
   byHand?: boolean;
+  /** Brief slow-downs kept inside a rep (update 6): how many, and their seconds in all */
+  pauses?: { n: number; s: number };
+  /** "one 8 s slow-down kept inside" */
+  note?: string;
+  /** A recovery below walking speed: shown as "standing", with no pace */
+  standing?: boolean;
+  /** A steady block at the runner's tempo pace or faster */
+  tempo?: boolean;
 }
+/** The runner's own paces (s/km), to tell steady running from easy running. Without them only the run itself is used. */
+export interface SplitPaces { /** The fast end of easy pace */ easyFastS?: number; /** The slow end of threshold pace */ tempoS?: number }
 export type SplitMethod = 'workout' | 'laps' | 'entered' | 'auto' | 'splits' | 'none';
 export interface Intervals {
   method: SplitMethod;
@@ -42,6 +62,8 @@ export interface Intervals {
   reps: Segment[];
   /** The strides group, when there is one: "Strides ×4 · avg 20 s · 98 m · jog-back recovery" */
   strides?: { reps: Segment[]; avgTimeS: number; avgDistM?: number; recovery: 'jog-back' | 'walk'; line: string };
+  /** A long steady or tempo block, when the run has no interval set (update 6) */
+  steady?: Segment;
   summary?: { avgRepPaceS?: number; avgRepTimeS: number; avgRepDistM?: number; avgRecoveryS?: number; spreadS?: number; faded: boolean; note: string; ok: boolean };
   footnote: string;
 }
@@ -75,11 +97,43 @@ function seg(kind: SegmentKind, startS: number, endS: number, s: StreamPoint[] |
 function repName(reps: Segment[], strides: boolean): string {
   const n = reps.length;
   const t = median(reps.map((r) => r.timeS)), d = median(reps.map((r) => r.distanceM));
-  if (strides || t < 75) return `${n} × ${Math.round(t / 5) * 5} s${strides ? ' strides' : ''}`;
+  // "30 s" for 29 to 31 s, but 23 s stays 23 s
+  const r5 = Math.round(t / 5) * 5, secs = Math.abs(t - r5) <= 1.5 ? r5 : Math.round(t);
+  if (strides || t < 75) return `${n} × ${secs} s${strides ? ' strides' : ''}`;
   const km = d / 1000;
   for (const nice of [0.2, 0.3, 0.4, 0.5, 0.6, 0.8, 1, 1.2, 1.5, 1.6, 2, 3, 4, 5]) if (Math.abs(km - nice) / nice < 0.06) return `${n} × ${nice < 1 ? `${Math.round(nice * 1000)} m` : `${nice} km`}`;
   const m = Math.round(t / 15) * 15;
   return `${n} × ${Math.floor(m / 60)}:${String(m % 60).padStart(2, '0')}`;
+}
+
+/** Reps of the same length are one set (within 20% of the set's usual time), in the order the sets first appear */
+export function repSets(reps: Segment[]): Segment[][] {
+  const sets: Segment[][] = [];
+  for (const r of reps) {
+    const home = sets.find((g) => { const m = median(g.map((x) => x.timeS)); return Math.abs(r.timeS - m) <= m * 0.2; });
+    if (home) home.push(r); else sets.push([r]);
+  }
+  return sets;
+}
+/** "2 × 2 km", or "4 × 1 km + 4 × 400 m" for a session of more than one set */
+function setsName(reps: Segment[]): string {
+  const sets = repSets(reps);
+  return sets.length <= 1 || sets.length > 3 ? repName(reps, false) : sets.map((g) => repName(g, false)).join(' + ');
+}
+
+/** A rep is not cut in two by a brief slow-down: parts with a short break between them are one rep, and the
+ *  slow-down is noted. Short means under 30 s and under a tenth of the longer part (never less than 10 s), so the
+ *  20 s standing rest of 8 × 400 m stays a rest. */
+function joinShortBreaks(reps: Segment[], s: StreamPoint[]): Segment[] {
+  const out: Segment[] = [];
+  for (const r of reps) {
+    const prev = out[out.length - 1];
+    const gap = prev ? r.startS - prev.endS : Infinity;
+    if (prev && gap < Math.min(30, Math.max(10, Math.max(prev.timeS, r.timeS) * 0.1))) {
+      out[out.length - 1] = seg('run', prev.startS, r.endS, s, { pauses: { n: (prev.pauses?.n ?? 0) + 1, s: (prev.pauses?.s ?? 0) + gap } });
+    } else out.push(r);
+  }
+  return out;
 }
 
 function withPairs(reps: Segment[], s: StreamPoint[] | undefined, total: { endS: number }): Segment[] {
@@ -101,21 +155,28 @@ function summarise(reps: Segment[], segments: Segment[], strides: boolean): Inte
   const spread = paces.length > 1 ? Math.max(...paces) - Math.min(...paces) : undefined;
   const firstHalf = mean(paces.slice(0, Math.ceil(paces.length / 2))), lastHalf = mean(paces.slice(Math.floor(paces.length / 2)));
   const faded = paces.length >= 3 && lastHalf > firstHalf * 1.05;
+  const word = strides ? 'Stride' : 'Rep';
+  const fastest = reps.filter((r) => r.paceS).sort((x, y) => x.paceS! - y.paceS!)[0];
+  // "Even" only when it is true: within 3% (update 6). Otherwise say which rep stood out.
+  const even = spread != null && spread / mean(paces) < 0.03;
   const note = !paces.length ? `${reps.length} reps` : faded
     ? `The reps faded: the last ones were ${Math.round(((lastHalf - firstHalf) / firstHalf) * 100)}% slower than the first. Start the first rep a touch easier next time.`
-    : spread != null ? `Even reps: only ${Math.round(spread)} s/km between fastest and slowest${strides ? ', which is what strides are for' : ''}.` : '';
+    : spread == null ? ''
+    : even ? `Even reps: only ${Math.round(spread)} s/km between fastest and slowest${strides ? ', which is what strides are for' : ''}.`
+    : paces.length === 2 && paces[1] < paces[0] ? `Second rep ${Math.round(spread)} s/km faster: a good progression.`
+    : `${word} ${fastest?.n ?? 1} was the fastest, ${Math.round(spread)} s/km quicker than the slowest.`;
   return {
     avgRepPaceS: paces.length ? mean(paces) : undefined, avgRepTimeS: mean(reps.map((r) => r.timeS)), avgRepDistM: reps.some((r) => r.distanceM) ? mean(reps.map((r) => r.distanceM)) : undefined,
     avgRecoveryS: rec.length ? mean(rec.map((r) => r.timeS)) : undefined, spreadS: spread, faded, note, ok: !faded,
   };
 }
 
-/** Consecutive warm-up laps (or cool-down laps) become one row, as on the watch: "Warm up · 31:17 · 6.48 km" */
+/** Consecutive warm-up laps (or cool-down or recovery laps) become one row, as on the watch: "Warm up · 31:17 · 6.48 km" */
 function mergeEnds(segments: Segment[], s?: StreamPoint[]): Segment[] {
   const out: Segment[] = [];
   for (const x of segments) {
     const prev = out[out.length - 1];
-    if (prev && prev.kind === x.kind && (x.kind === 'warmup' || x.kind === 'cooldown')) {
+    if (prev && prev.kind === x.kind && (x.kind === 'warmup' || x.kind === 'cooldown' || x.kind === 'recovery' && prev.of === x.of && !prev.byHand && !x.byHand)) {
       const distanceM = prev.distanceM + x.distanceM, timeS = prev.timeS + x.timeS;
       const st: Partial<Segment> = s?.length ? stats(s, prev.startS, x.endS) : {};
       out[out.length - 1] = { ...prev, ...st, endS: x.endS, timeS, distanceM, paceS: distanceM > 20 ? timeS / (distanceM / 1000) : undefined, avgHr: st.avgHr ?? (prev.avgHr && x.avgHr ? Math.round((prev.avgHr * prev.timeS + x.avgHr * x.timeS) / timeS) : prev.avgHr ?? x.avgHr) };
@@ -167,8 +228,11 @@ export function detectReps(s: StreamPoint[]): Segment[] {
     while (b < s.length - 1 && v3[b + 1] > thr[b + 1] && s[b + 1].t - s[r.b].t < 6) b++;
     return { a, b };
   });
-  const reps = tight.filter((r) => s[r.b].t - s[r.a].t >= 15).map((r) => seg('run', s[r.a].t, s[r.b].t, s));
-  return reps.length >= 2 ? reps : [];
+  const raw = tight.filter((r) => s[r.b].t - s[r.a].t >= 15).map((r) => seg('run', s[r.a].t, s[r.b].t, s));
+  if (raw.length < 2) return [];
+  const reps = joinShortBreaks(raw, s);
+  // Two parts that were really one rep leave a single block: it stands when it is a real effort (3 minutes or more)
+  return reps.length >= 2 || reps[0].timeS >= 180 ? reps : [];
 }
 
 const lapSeg = (l: Lap, kind: SegmentKind, s?: StreamPoint[]): Segment => seg(kind, l.startS, l.startS + l.durationS, s, { distanceM: l.distanceM, timeS: l.durationS, ...(l.avgHr ? { avgHr: l.avgHr } : {}) });
@@ -240,11 +304,72 @@ export type SegmentOverrides = Record<string, 'warmup' | 'stride' | 'run' | 'rec
 export const segKey = (x: Pick<Segment, 'startS'>) => String(Math.round(x.startS));
 
 /** Strides, the runner's own marks, numbering and the summaries, for a run already split into parts */
-function finish(method: SplitMethod, caption: string, footnote: string, raw: Segment[], a: Activity, rule: StrideRule): Intervals {
+/** Short efforts that are neither strides nor part of the main set are not reps (an interval rep is 45 s or more):
+ *  they go back into the running around them. */
+const MIN_REP_S = 45;
+function dropStrayShort(segments: Segment[]): Segment[] {
+  const runs = segments.filter((x) => x.kind === 'run');
+  if (runs.length < 2) return segments;
+  const sets = repSets(runs);
+  const main = sets.reduce((best, g) => (g.reduce((t, x) => t + x.timeS, 0) > best.reduce((t, x) => t + x.timeS, 0) ? g : best), sets[0]);
+  const stray = new Set(runs.filter((x) => x.timeS < MIN_REP_S && !x.byHand && !main.includes(x)));
+  if (!stray.size) return segments;
+  const out = segments.map((x) => (stray.has(x) ? { ...x, kind: 'recovery' as SegmentKind, n: undefined } : x));
+  return regroup(out);
+}
+/** After parts changed kind: what lies before the first effort is warm-up, after the last cool-down, between them recovery */
+function regroup(segments: Segment[], s?: StreamPoint[]): Segment[] {
+  const work = (x: Segment) => x.kind === 'run' || x.kind === 'stride' || x.kind === 'steady';
+  const first = segments.findIndex(work), last = segments.length - 1 - [...segments].reverse().findIndex(work);
+  if (first < 0) return segments;
+  return mergeEnds(segments.map((x, i) => (work(x) || x.byHand || x.kind === 'split' ? x : { ...x, kind: (i < first ? 'warmup' : i > last ? 'cooldown' : 'recovery') as SegmentKind })), s);
+}
+/** A long stretch clearly faster than easy pace is steady (or tempo) running, not a warm-up or cool-down; and what
+ *  follows the last rep is a cool-down only if it is slower than the reps. */
+function markSteady(segments: Segment[], o: SplitPaces, s?: StreamPoint[]): Segment[] {
+  const repPace = median(segments.filter((x) => x.kind === 'run' && x.paceS).map((x) => x.paceS!));
+  const steady = (x: Segment): Segment => ({ ...x, kind: 'steady', tempo: !!o.tempoS && !!x.paceS && x.paceS <= o.tempoS * 1.03 });
+  const out: Segment[] = [];
+  for (const x of segments) {
+    if (x.byHand || !x.paceS || (x.kind !== 'warmup' && x.kind !== 'cooldown')) { out.push(x); continue; }
+    if (x.kind === 'cooldown' && repPace > 0 && x.timeS >= 120 && x.paceS <= repPace * 1.03) { out.push(steady(x)); continue; }
+    if (!o.easyFastS || x.timeS <= 600) { out.push(x); continue; }
+    const limit = 1000 / (o.easyFastS * 0.97);
+    // With the track: the longest stretch faster than easy pace inside this part (dips under 30 s bridged), so the
+    // jog before it and the cool-down after it stay what they are
+    const pts = s?.filter((p) => p.t >= x.startS && p.t <= x.endS) ?? [];
+    if (pts.length > 30) {
+      const v = speeds(pts, 30);
+      let best: [number, number] | undefined, from = -1, lastFast = -1;
+      const close = () => { if (from >= 0 && (!best || pts[lastFast].t - pts[from].t > pts[best[1]].t - pts[best[0]].t)) best = [from, lastFast]; from = -1; };
+      for (let i = 0; i < pts.length; i++) {
+        if (v[i] > limit) { if (from < 0) from = i; lastFast = i; }
+        else if (from >= 0 && pts[i].t - pts[lastFast].t > 30) close();
+      }
+      close();
+      const found = best as [number, number] | undefined;
+      if (!found || pts[found[1]].t - pts[found[0]].t <= 600) { out.push(x); continue; }
+      // Short ends are not worth a row of their own
+      const a = pts[found[0]].t - x.startS < 20 ? x.startS : pts[found[0]].t, b = x.endS - pts[found[1]].t < 20 ? x.endS : pts[found[1]].t;
+      if (a > x.startS) out.push(seg(x.kind, x.startS, a, s));
+      out.push(steady(seg('steady', a, b, s)));
+      if (b < x.endS) out.push(seg(x.kind, b, x.endS, s));
+    } else out.push(x.paceS < o.easyFastS * 0.97 ? steady(x) : x);
+  }
+  return out;
+}
+
+function finish(method: SplitMethod, caption: string, footnote: string, raw: Segment[], a: Activity, rule: StrideRule, paces: SplitPaces = {}): Intervals {
   const marks: SegmentOverrides = a.segmentKinds ?? {};
   // The runner's marks first (they are final), then strides among what is left
   let segments = raw.map((x) => (marks[segKey(x)] ? { ...x, kind: marks[segKey(x)] as SegmentKind, byHand: true } : x));
   segments = markStrides(segments, rule);
+  segments = regroup(markSteady(dropStrayShort(segments), paces, a.streams?.length ? a.streams : undefined), a.streams?.length ? a.streams : undefined);
+  // Recoveries: one row each, and "standing" below walking speed (1 m/s)
+  segments = segments.map((x) => {
+    const y = x.kind === 'recovery' && x.timeS > 0 && x.distanceM / x.timeS < 1 ? { ...x, standing: true, paceS: undefined } : x;
+    return y.pauses ? { ...y, note: `${y.pauses.n === 1 ? 'one' : y.pauses.n} ${Math.round(y.pauses.s)} s slow-down${y.pauses.n === 1 ? '' : 's'} kept inside` } : y;
+  });
   let n = 0, k = 0;
   segments = segments.map((x) => (x.kind === 'run' ? { ...x, n: ++n } : x.kind === 'stride' ? { ...x, n: ++k } : { ...x, n: undefined }));
   const reps = segments.filter((x) => x.kind === 'run');
@@ -257,16 +382,18 @@ function finish(method: SplitMethod, caption: string, footnote: string, raw: Seg
     const recovery: 'jog-back' | 'walk' = jogs.length && median(jogs.map((x) => x.paceS!)) > 600 ? 'walk' : 'jog-back';
     return { reps: str, avgTimeS, avgDistM, recovery, line: `Strides ×${str.length} · avg ${Math.round(avgTimeS)} s${avgDistM ? ` · ${Math.round(avgDistM)} m` : ''} · ${recovery === 'walk' ? 'walk' : 'jog-back'} recovery` };
   })() : undefined;
-  const title = reps.length ? repName(reps, false) : str.length ? `${str.length} × ${Math.round(median(str.map((r) => r.timeS)) / 5) * 5} s strides` : 'Splits';
+  const steady = reps.length ? undefined : segments.filter((x) => x.kind === 'steady').sort((x, y) => y.timeS - x.timeS)[0];
+  const km = (m: number) => `${(Math.round(m / 100) / 10).toFixed(1).replace(/\.0$/, '')} km`;
+  const title = reps.length ? setsName(reps) : steady ? `${steady.tempo ? 'Tempo' : 'Steady'} ${km(steady.distanceM)}` : str.length ? `${str.length} × ${Math.round(median(str.map((r) => r.timeS)) / 5) * 5} s strides` : 'Splits';
   return {
     method, caption, footnote: `${footnote}${strides ? ' Strides are short (under 40 s and 200 m) fast efforts with a jog or walk after each: they have their own group and are left out of the interval averages.' : ''}`,
-    title, segments, reps, strides,
+    title, segments, reps, strides, steady,
     // The interval averages, count and fastest rep leave the strides and their jogs out
-    summary: reps.length ? summarise(reps, main, false) : str.length ? summarise(str, segments, true) : undefined,
+    summary: reps.length ? summarise(reps, main, false) : steady ? undefined : str.length ? summarise(str, segments, true) : undefined,
   };
 }
 
-export function splitRun(a: Activity, units: 'km' | 'mi' = 'km', rule: StrideRule = STRIDE_RULE): Intervals {
+export function splitRun(a: Activity, units: 'km' | 'mi' = 'km', rule: StrideRule = STRIDE_RULE, paces: SplitPaces = {}): Intervals {
   const s = a.streams?.length ? a.streams : undefined;
   const endS = s ? s[s.length - 1].t : a.durationS;
   const laps = a.laps ?? [];
@@ -276,13 +403,26 @@ export function splitRun(a: Activity, units: 'km' | 'mi' = 'km', rule: StrideRul
     const kindOf = (l: Lap, i: number): SegmentKind => l.intensity === 'warmup' ? 'warmup' : l.intensity === 'cooldown' ? 'cooldown' : l.intensity === 'rest' || l.intensity === 'recovery' ? 'recovery' : i === 0 && laps.length > 2 && !laps.some((x) => x.intensity === 'warmup') ? 'warmup' : 'run';
     let n = 0;
     const segments = mergeEnds(laps.map((l, i) => { const k = kindOf(l, i); return { ...lapSeg(l, k, s), ...(k === 'run' ? { n: ++n } : {}) }; }), s);
-    if (segments.filter((x) => x.kind === 'run').length >= 2) return finish('workout', 'from your workout', 'Split using the workout steps your watch recorded (warm up, run, recovery, cool down).', segments, a, rule);
+    if (segments.filter((x) => x.kind === 'run').length >= 2) return finish('workout', 'from your workout', 'Split using the workout steps your watch recorded (warm up, run, recovery, cool down).', segments, a, rule, paces);
   }
   // 2. Manual laps
   if (laps.length >= 3 && !autoLaps(laps)) {
-    const lp = laps.map((l) => (l.distanceM > 20 ? l.durationS / (l.distanceM / 1000) : Infinity));
-    const m = median(lp.filter(Number.isFinite));
-    const isRep = lp.map((p, i) => p < m * 0.93 && i > 0 && i < laps.length - 1 || (p < m * 0.85));
+    // Speeds, not paces: a standing lap has no pace. Standing laps (under 1 m/s) are never reps and are left out
+    // of the comparison; the moving laps are split into a faster and a slower group, and a rep lap is one of the
+    // faster group that is over 15% faster than the usual recovery lap (update 6: with the old "faster than the
+    // median lap", the jogs between sprints counted as reps whenever half the laps were spent standing).
+    const v = laps.map((l) => (l.durationS > 0 ? l.distanceM / l.durationS : 0));
+    const moving = v.filter((x) => x >= 1).sort((x, y) => x - y);
+    let cut = Infinity, slowMed = 0;
+    if (moving.length >= 3) {
+      let best = Infinity;
+      for (let i = 1; i < moving.length; i++) {
+        const lo = moving.slice(0, i), hi = moving.slice(i), ml = mean(lo), mh = mean(hi);
+        const sse = lo.reduce((t, x) => t + (x - ml) ** 2, 0) + hi.reduce((t, x) => t + (x - mh) ** 2, 0);
+        if (sse < best) { best = sse; cut = moving[i]; slowMed = median(lo); }
+      }
+    }
+    const isRep = v.map((x) => x >= cut && x > slowMed * 1.15);
     if (isRep.filter(Boolean).length >= 2) {
       let n = 0;
       const firstRep = isRep.indexOf(true), lastRep = isRep.lastIndexOf(true);
@@ -290,7 +430,7 @@ export function splitRun(a: Activity, units: 'km' | 'mi' = 'km', rule: StrideRul
         const k: SegmentKind = isRep[i] ? 'run' : i < firstRep ? 'warmup' : i > lastRep ? 'cooldown' : 'recovery';
         return { ...lapSeg(l, k, s), ...(k === 'run' ? { n: ++n } : {}) };
       }), s);
-      return finish('laps', 'from your laps', 'Split using the laps you pressed on your watch: the faster laps are the reps.', segments, a, rule);
+      return finish('laps', 'from your laps', 'Split using the laps you pressed on your watch: the faster laps are the reps.', segments, a, rule, paces);
     }
   }
   // 3. Reps entered by hand
@@ -310,8 +450,8 @@ export function splitRun(a: Activity, units: 'km' | 'mi' = 'km', rule: StrideRul
   // 4. Found automatically in the pace stream
   if (s) {
     const found = detectReps(s);
-    if (found.length >= 2) {
-      return finish('auto', 'found automatically', 'Found automatically: stretches of at least 15 seconds clearly faster (over 15%) than the running around them. Everything before the first rep is the warm up, after the last the cool down.', withPairs(found, s, { endS }), a, rule);
+    if (found.length >= 1) {
+      return finish('auto', 'found automatically', 'Found automatically: stretches clearly faster (over 15%) than the running around them. A brief slow-down inside a rep is kept inside it. Before the first rep is the warm up; after the last, the cool down if it is slower than the reps.', withPairs(found, s, { endS }), a, rule, paces);
     }
   }
   // 5. Splits

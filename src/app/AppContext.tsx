@@ -3,7 +3,7 @@ import type { Session } from '@supabase/supabase-js';
 import type { Activity, CoachMessage, Lap, LogEntry, StrengthLog, StreamPoint, Plan, PlanAdjust, PlannedSession, Profile, Race, SessionFeedback, SessionType, SourceKind } from '../lib/types';
 import { combineRuns, forStats, withDistance } from '../data/quality';
 import { inWeatherWindow, requestWeather } from '../data/weather';
-import { addDays, daysBetween, pace as fmtPace, parseYmd, startOfWeek, uid, ymd, runDay } from '../lib/format';
+import { duration, addDays, daysBetween, pace as fmtPace, parseYmd, startOfWeek, uid, ymd, runDay } from '../lib/format';
 import {
   type AppData, clearCoachInCloud, clearLegacy, clearUserCache, deleteAccount, deleteOtherPlans, deleteRaceInCloud, deleteRunExtrasInCloud, deleteRunsInCloud, emptyData, friendlyError,
   actPrint, type CachedData, deriveMissing, loadLegacy, loadUserCache, markPulled, newPushState, pullFromCloud, pushActivities, pushToCloud, saveUserCache,
@@ -22,6 +22,9 @@ import { disconnectGarmin, finishGarminConnect, garminConnected, pullGarminInbox
 import { disconnectStrava, finishStravaConnect, isStravaRun, pullStravaInbox, requestStravaSync, startStravaConnect, stravaConnected } from '../data/strava';
 import { estimateFitness, type FitnessEstimate, hrSetup, likelyRace, type HrSetup, hrZones, trainingPaces, type TrainingPaces, hrCheck, type HrCheck } from '../training/fitness';
 import { type LoadDay, loadSeries, type Readiness } from '../training/load';
+import { raceRunFor, raceResultS } from '../training/insights';
+import { mainRace, raceWordOf } from '../training/multi-race';
+import { hiddenWork, hiddenLabel, type HiddenWork } from '../training/hidden-work';
 import { asReadiness, readinessScore, type ReadinessScore } from '../training/readiness';
 import { analyse, type Analysis, classify, type Zones, TYPE_LABEL, SESSION_SHORT } from '../training/analysis';
 import { DERIVED_VERSION } from '../training/derive';
@@ -30,7 +33,7 @@ import { fitPlan, plannedNum, weekDoneForPlan, weekTarget, type WeekTarget } fro
 import { applyEdit, resetEdit, type SessionEdit } from '../training/edit-session';
 import { exById, nextAfter, registerCustom, type CustomExercise, type StrengthPlan } from '../training/strength';
 import { sessionMinutes, type HyroxPrefs, type HyroxSession } from '../hyrox/hyrox';
-import { doubleProgression, freeName, newerLogged, nextSessionName, toggleFavourite, type StrengthTemplate, type TemplateExercise } from '../training/strength-load';
+import { movesStrengthPlan, doubleProgression, freeName, newerLogged, nextSessionName, toggleFavourite, type StrengthTemplate, type TemplateExercise } from '../training/strength-load';
 import { activeNiggle, applyBody, areaLabel, injuryMode, painRule, stepNow, type BodyCheckin, type BodyState, DISCLAIMER, redFlags, stepUnlocked, textRedFlags, WHEN_LABEL } from '../training/body';
 import { STRIDE_RULE } from '../training/intervals';
 import { checkIn as injuryCheck, correctDetails, heal, injuryLabel, reopen, startingStep, type CheckResult, type Injury, type InjuryDay, type RunBehaviour } from '../training/injury';
@@ -91,6 +94,8 @@ interface Derived {
   hrIssue?: HrCheck;
   /** The run's label on every screen, e.g. "Easy run · swapped from intervals" */
   labelOf: (a: Activity) => string;
+  /** Fast running hidden inside an easy run, if any (update 6, D7.1) */
+  hiddenOf: (a: Activity) => HiddenWork | undefined;
   /** The planned session this run completed or replaced */
   sessionOfRun: (activityId: string) => PlannedSession | undefined;
   aRace?: Race;
@@ -141,6 +146,8 @@ interface Ctx extends Derived {
   updateProfile: (p: Partial<Profile>) => void;
   saveRace: (r: Race) => void;
   deleteRace: (id: string) => void;
+  saveRaces: (list: Race[], remove?: string[]) => void;
+  previewRaces: (list: Race[], remove?: string[]) => { changed: number; lines: string[]; problem?: string } | undefined;
   logFeedback: (f: SessionFeedback) => void;
   buildMyPlan: () => string | undefined;
   rebuildMyPlan: (o?: { from?: 'tomorrow'; why?: string }) => { ok: true } | { ok: false; message: string };
@@ -167,6 +174,7 @@ interface Ctx extends Derived {
   hasFlag: (f: 'run_tab' | 'hub' | 'share_cards' | 'body' | 'garmin' | 'strava') => boolean;
   /** Mark runs as races (true), not races (false), or back to automatic detection (null) */
   setRaceFlag: (ids: string[], race: boolean | null) => void;
+  setPbFlag: (id: string, m: number, real: boolean | null) => void;
   /** Data-quality tools: merge two copies of a run, leave a run out of stats, choose its shoe, correct its distance */
   mergeRuns: (a: Activity, b: Activity) => Promise<string | undefined>;
   setRunHidden: (id: string, hidden: boolean) => void;
@@ -321,7 +329,7 @@ function computeDerived(data: AppData): Derived {
   const fitness = estimateFitness(acts, hr, today, data.races);
   const stage = fitnessStage(acts, fitness, today);
   const paces = fitness && stage.paces ? trainingPaces(fitness.vdot) : undefined;
-  const series = loadSeries(acts, hr, paces?.threshold[1], today, 400, data.profile.log);
+  const series = loadSeries(acts, hr, paces?.threshold[1], today, 400, data.profile.log, (a) => hiddenWork(a, paces));
 
   const monthPaces = new Map<string, TrainingPaces>();
   const pacesAt = (iso: string) => {
@@ -344,6 +352,14 @@ function computeDerived(data: AppData): Derived {
     return t;
   };
 
+  // Fast running hidden inside an easy run (update 6, D7.1): labelled, and a hard day for readiness
+  const hiddenCache = new Map<string, HiddenWork | null>();
+  const hiddenOf = (a: Activity) => {
+    let h = hiddenCache.get(a.id);
+    if (h === undefined) { h = ['easy', 'recovery'].includes(typeOf(a)) ? hiddenWork(a, pacesAt(a.startTime)) ?? null : null; hiddenCache.set(a.id, h); }
+    return h ?? undefined;
+  };
+
   const adapted = data.plan
     ? adaptPlan({ plan: data.plan, activities: acts, feedback: data.feedback, profile: data.profile, today, typeOf, paces: paces ?? trainingPaces(35) })
     : data.plan;
@@ -362,7 +378,9 @@ function computeDerived(data: AppData): Derived {
   // Heart-rate zones that make easy runs look hard (max HR set too low): one check for every screen
   const hrIssue = paces ? hrCheck(acts, hr, paces.easy[0], today) : undefined;
   // Readiness (brief 4A): worked out once here, so every screen shows the same score, word and sentence
-  const readinessToday = readinessScore({ now: today, series, activities: acts, feedback: data.feedback, profile: data.profile, typeOf, zones, paces, todaySession, race: aRace, simple: !stage.predictions, hrSuspect: !!hrIssue });
+  // The race the taper is for: the next A or B race in the coming week, before the main race further out (update 6)
+  const taperRace = upcoming.find((r) => r.priority !== 'C' && daysBetween(today, parseYmd(r.date)) <= 7);
+  const readinessToday = readinessScore({ now: today, series, activities: acts, feedback: data.feedback, profile: data.profile, typeOf, hidden: hiddenOf, zones, paces, todaySession, race: taperRace ?? aRace, simple: !stage.predictions, hrSuspect: !!hrIssue });
   // While an injury is looked after, readiness never says "Ready for hard" (update 4): capped at "Easy day"
   const injuredNow = data.mode === 'real' ? injuryMode(data.profile.body, today) : undefined;
   if (injuredNow && readinessToday.band === 'hard') Object.assign(readinessToday, { band: 'easy', word: 'Easy day', capped: 'injury', line: 'Easy day, capped by injury.', summary: `Your numbers are good, but your ${injuredNow} is still being looked after, so today stays easy. ${readinessToday.summary.replace(/\s*Nothing is holding you back\.?/, '')}`.trim(), swap: undefined });
@@ -394,14 +412,15 @@ function computeDerived(data: AppData): Derived {
   const plannedOn = new Map((plan?.sessions ?? []).filter((s) => s.type !== 'rest').map((s) => [s.date, s]));
   const labelOf = (a: Activity) => {
     const s = sessionByRun.get(a.id);
-    const base = TYPE_LABEL[typeOf(a)];
+    const hid = hiddenOf(a);
+    const base = hid ? hiddenLabel(TYPE_LABEL[typeOf(a)], hid, data.profile.units ?? 'km') : TYPE_LABEL[typeOf(a)];
     if (s?.status === 'swapped') return `${base} · swapped from ${SESSION_SHORT[s.type] ?? s.title.toLowerCase()}`;
     // A run on a day whose planned session another run completed counts as extra ("Easy · extra")
     const day = plannedOn.get(runDay(a.startTime));
     if (!s && day?.completedActivityId) return `${base} · extra`;
     return base;
   };
-  return { planToStore, hrIssue, readinessToday, today, hr, zones, fitness, paces, stage, series, readiness, plan, todaySession, typeOf, labelOf, sessionOfRun, aRace, nextRace, aRaceReadiness, typicalMovingS, athlete, groupOf, weekTarget: target };
+  return { planToStore, hrIssue, readinessToday, today, hr, zones, fitness, paces, stage, series, readiness, plan, todaySession, typeOf, labelOf, hiddenOf, sessionOfRun, aRace, nextRace, aRaceReadiness, typicalMovingS, athlete, groupOf, weekTarget: target };
 }
 
 export function AppProvider({ children }: { children: ReactNode }) {
@@ -651,10 +670,15 @@ export function AppProvider({ children }: { children: ReactNode }) {
     if (shown && Math.abs(shown.easy[0] - now.easy[0]) < 2 && Math.abs(shown.easy[1] - now.easy[1]) < 2 && Math.abs(shown.threshold[0] - now.threshold[0]) < 2) return;
     const U = data.profile.units;
     const range = (r: [number, number]) => `${fmtPace(r[0], U, false)}–${fmtPace(r[1], U)}`;
+    // After a race (update 6, D5): the result is why the paces moved, so say it: "Paces updated from your 10K (33:05)."
+    const t = ymd(new Date());
+    const raced = data.races.filter((r) => r.date <= t && daysBetween(parseYmd(r.date), parseYmd(t)) <= 7).sort((a, b) => b.date.localeCompare(a.date))
+      .map((r) => ({ r, run: raceRunFor(r, forStats(data.activities)) })).find((x) => x.run);
+    const fromRace = raced ? `Paces updated from your ${raceWordOf(raced.r)} (${duration(raceResultS(raced.run!))}).` : undefined;
     setData((d) => {
       if (!d.plan) return d;
       const change = shown ? [{ id: `paces:${now.easy.join('-')}:${now.threshold.join('-')}`, at: now.at, reason: 'paces' as const,
-        summary: `Your paces were updated because your fitness estimate changed (now based on ${f.basedOn}). Easy ${range(shown.easy)} → ${range(now.easy)}; threshold ${range(shown.threshold)} → ${range(now.threshold)}.` }] : [];
+        summary: `${fromRace ?? `Your paces were updated because your fitness estimate changed (now based on ${f.basedOn}).`} Easy ${range(shown.easy)} → ${range(now.easy)}; threshold ${range(shown.threshold)} → ${range(now.threshold)}.` }] : [];
       return { ...d, plan: { ...d.plan, pacesShown: now, changes: [...d.plan.changes, ...change.filter((c) => !d.plan!.changes.some((x) => x.id === c.id))] } };
     });
   }, [derived.paces?.easy[0], derived.paces?.easy[1], derived.paces?.threshold[0], data.plan?.id]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -946,7 +970,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
     if (d.plan) {
       const past = d.plan.sessions.filter((s) => s.date < plan.startDate && s.date >= ymd(startOfWeek(parseYmd(plan.startDate))));
       plan.sessions = [...past, ...plan.sessions];
-      plan.changes = [...d.plan.changes, { ...plan.changes[0], id: uid(), summary: why ? `${why} ${plan.changes[0].summary}` : plan.changes[0].summary }];
+      // One entry per B or C race (update 6, D5), replacing the ones the plan before had
+      plan.changes = [...d.plan.changes.filter((c) => c.reason !== 'race'), { ...plan.changes[0], id: uid(), summary: why ? `${why} ${plan.changes[0].summary}` : plan.changes[0].summary }, ...plan.changes.slice(1)];
     }
     return { plan };
   };
@@ -963,6 +988,35 @@ export function AppProvider({ children }: { children: ReactNode }) {
     if (d.plan?.raceId === r.id && prev && prev.date !== r.date) plan = rebuild({ ...d, races }, r, `${r.name} moved from ${prev.date} to ${r.date}, so the plan was rebuilt around the new date.`);
     return { ...d, races, plan };
   });
+  /** Several races saved at once (update 6, D5), and the plan rebuilt around the main one with the others laid over
+   *  it. `remove`: races taken out in the same step. */
+  const saveRaces = (list: Race[], remove: string[] = []) => {
+    setData((d) => {
+      const ids = new Set(list.map((r) => r.id)), gone = new Set(remove);
+      const races = [...d.races.filter((r) => !ids.has(r.id) && !gone.has(r.id)), ...list];
+      const main = mainRace(races, ymd(new Date()));
+      const names = list.map((r) => r.name).join(', ');
+      const plan = d.plan || main ? rebuild({ ...d, races }, main, list.length ? `Races updated (${names}).` : 'Races updated.') : d.plan;
+      return { ...d, races, plan };
+    });
+    if (dataRef.current.mode === 'real') for (const id of remove) deleteRaceInCloud(id).catch((e) => setSyncError(`The race was removed here but not from your account. ${friendlyError(e)}`));
+  };
+  /** What saving these races would do to the plan, without saving: how many coming sessions change, the entry for
+   *  each race, and the reason when the plan cannot be built */
+  const previewRaces = (list: Race[], remove: string[] = []): { changed: number; lines: string[]; problem?: string } | undefined => {
+    const d = dataRef.current;
+    const ids = new Set(list.map((r) => r.id)), gone = new Set(remove);
+    const races = [...d.races.filter((r) => !ids.has(r.id) && !gone.has(r.id)), ...list];
+    const t = ymd(new Date());
+    const r = makePlan({ ...d, races }, mainRace(races, t));
+    if (r.problem) return { changed: 0, lines: [], problem: r.problem.message };
+    if (!r.plan) return undefined;
+    const key = (x: PlannedSession) => `${x.type}|${Math.round(x.distanceM / 500)}|${x.title}`;
+    const now = new Map((d.plan?.sessions ?? []).filter((x) => x.date >= t).map((x) => [x.date, key(x)]));
+    const next = r.plan.sessions.filter((x) => x.date >= t);
+    const changed = next.filter((x) => now.get(x.date) !== key(x)).length + [...now.keys()].filter((k) => !next.some((x) => x.date === k)).length;
+    return { changed, lines: r.plan.changes.filter((c) => c.reason === 'race' && c.id.startsWith('race:')).slice(-races.length).map((c) => c.summary) };
+  };
   const deleteRace = (id: string) => {
     setData((d) => ({ ...d, races: d.races.filter((r) => r.id !== id) }));
     if (dataRef.current.mode === 'real') deleteRaceInCloud(id).catch((e) => setSyncError(`The race was removed here but not from your account. ${friendlyError(e)}`));
@@ -1047,6 +1101,12 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const setRaceFlag = (ids: string[], race: boolean | null) => {
     const set = new Set(ids);
     setData((d) => ({ ...d, activities: d.activities.map((a) => (set.has(a.id) ? { ...a, isRace: race === true, notRace: race === false } : a)) }));
+  };
+  // A best effort the runner says is not real (a GPS jump), or is real after Ritmo left it out (update 6, D7.2)
+  const setPbFlag = (id: string, m: number, real: boolean | null) => {
+    const k = Math.round(m);
+    const without = (l: number[] | undefined) => { const r = (l ?? []).filter((x) => x !== k); return r.length ? r : undefined; };
+    setData((d) => ({ ...d, activities: d.activities.map((a) => (a.id !== id ? a : { ...a, noPb: real === false ? [...(without(a.noPb) ?? []), k] : without(a.noPb), okPb: real === true ? [...(without(a.okPb) ?? []), k] : without(a.okPb) })) }));
   };
   const mergeRuns = async (a: Activity, b: Activity) => {
     const { keep, dropId } = combineRuns(a, b);
@@ -1208,14 +1268,17 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const saveStrength = (e: { date: string; minutes: number; rpe?: number; strength: StrengthLog }): string => {
     const id = uid();
     setData((d) => {
-      const last = { ...(d.profile.strength?.last ?? {}) };
-      const progress = { ...(d.profile.strength?.progress ?? {}) };
+      // Only the plan's own sessions move the plan (update 6, D7.4). A free workout or a saved workout of the same
+      // exercises keeps its own "last time" and next target, used the next time one is started, and the plan's stay
+      const planned = movesStrengthPlan(e.strength);
+      const last = { ...((planned ? d.profile.strength?.last : d.profile.strength?.freeLast) ?? {}) };
+      const progress = { ...((planned ? d.profile.strength?.progress : d.profile.strength?.freeProgress) ?? {}) };
       const at = new Date().toISOString();
       const unit = d.profile.strength?.units ?? 'kg';
       for (const x of e.strength.exercises) {
         // A session logged for an earlier day than the newest one of this exercise is history only: "last time" and
         // the next target stay those of the newest session
-        if (newerLogged(d.profile.log, x.id, e.date)) continue;
+        if (newerLogged((d.profile.log ?? []).filter((l) => movesStrengthPlan(l.strength) === planned), x.id, e.date)) continue;
         const s0 = x.sets[x.sets.length - 1];
         if (s0) last[x.id] = { reps: s0.reps, load: s0.load, seconds: s0.seconds };
         // Session to session: double progression (update 4, task 4b). All sets at effort 7 or less: more reps up to
@@ -1227,7 +1290,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
         } else if (s0 && x.planned) progress[x.id] = { reps: s0.reps, load: s0.load, seconds: s0.seconds, next: nextAfter(x.sets, x.planned, e.rpe), at };
       }
       const templates = e.strength.templateId ? (d.profile.strength?.templates ?? []).map((t) => (t.id === e.strength.templateId ? { ...t, lastUsedAt: at } : t)) : d.profile.strength?.templates;
-      return { ...d, profile: { ...d.profile, strength: { ...d.profile.strength, last, progress, templates }, log: [...(d.profile.log ?? []), { id, date: e.date, kind: 'strength', minutes: e.minutes, rpe: e.rpe, at: new Date().toISOString(), strength: e.strength }] } };
+      return { ...d, profile: { ...d.profile, strength: { ...d.profile.strength, ...(planned ? { last, progress } : { freeLast: last, freeProgress: progress }), templates }, log: [...(d.profile.log ?? []), { id, date: e.date, kind: 'strength', minutes: e.minutes, rpe: e.rpe, at: new Date().toISOString(), strength: e.strength }] } };
     });
     return id;
   };
@@ -1296,7 +1359,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const removeLog = (id: string) => {
     // Its Hub post goes with it (a deleted session should not stay up for followers)
     const e = (dataRef.current.profile.log ?? []).find((x) => x.id === id);
-    const postId = e?.strength?.postId ?? e?.hyrox?.postId;
+    const postId = e?.postId ?? e?.strength?.postId ?? e?.hyrox?.postId;
     if (postId) void hubDeletePost(postId).catch(() => {});
     setData((d) => ({ ...d, profile: { ...d.profile, log: (d.profile.log ?? []).filter((x) => x.id !== id) } }));
   };
@@ -1647,7 +1710,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     ...derived, authReady, session, recovering, ready, loadError, data, syncError, legacyOffer, importState, coachBusy,
     retryLoad: () => setReloadKey((k) => k + 1), acceptLegacy, dismissLegacy,
     injuryCheckIn, healInjury, reopenInjury, markSegment,
-    loadSample, startFresh, finishSetup, importFiles, logManualRun, updateProfile, saveRace, deleteRace, logFeedback, buildMyPlan, rebuildMyPlan, restorePreviousPlan, markRebuildSeen, moveSession, setRaceFlag, mergeRuns, setRunHidden, deleteRun, undoableDelete, undoDelete, restoreRun, setRunShoe, answerGear, renameRun, fixRunDistance, resolveGap, editSession, resetSession, updateLog, saveStrength, setStrengthPrefs, saveHyrox, setHyroxPrefs, saveTemplate, scheduleTemplate, moveScheduled, saveCustomExercise, archiveCustomExercise, deleteTemplate, duplicateTemplate, starTemplate, editStrength, fixRunTime, hasFlag, linkRunToSession, skipSession, saveRecordedRun, addBodyCheckin, updateBody, handleMissed, swap, applyCoachProposal, setAdjust, addLog, removeLog, logSaved, undoLog, dismissLogSaved,
+    loadSample, startFresh, finishSetup, importFiles, logManualRun, updateProfile, saveRace, deleteRace, saveRaces, previewRaces, logFeedback, buildMyPlan, rebuildMyPlan, restorePreviousPlan, markRebuildSeen, moveSession, setRaceFlag, setPbFlag, mergeRuns, setRunHidden, deleteRun, undoableDelete, undoDelete, restoreRun, setRunShoe, answerGear, renameRun, fixRunDistance, resolveGap, editSession, resetSession, updateLog, saveStrength, setStrengthPrefs, saveHyrox, setHyroxPrefs, saveTemplate, scheduleTemplate, moveScheduled, saveCustomExercise, archiveCustomExercise, deleteTemplate, duplicateTemplate, starTemplate, editStrength, fixRunTime, hasFlag, linkRunToSession, skipSession, saveRecordedRun, addBodyCheckin, updateBody, handleMissed, swap, applyCoachProposal, setAdjust, addLog, removeLog, logSaved, undoLog, dismissLogSaved,
     reportIllness, clearIllness, analysisFor, sendCoach, clearCoach, exportData, deleteEverything, disconnectSource, connectHealth, syncHealthNow, healthSyncing, connectGarmin, completeGarminConnect, syncGarminNow, garminSyncing, connectStrava, completeStravaConnect, syncStravaNow, stravaSyncing,
     signOut, finishRecovery: () => setRecovering(false), avatarSrc, saveAvatar, deleteAvatar, planProblem, applyPlanOption, dismissPlanProblem: () => setPlanProblem(undefined),
   };

@@ -73,7 +73,7 @@ const monday = (d) => { const x = new Date(d); x.setDate(x.getDate() - ((x.getDa
     for (let i = 0; i < n; i++) { await page.getByRole('button', { name: 'Set done' }).click(); if (await page.getByRole('button', { name: 'Skip' }).isVisible().catch(() => false)) await page.getByRole('button', { name: 'Skip' }).click(); }
     await page.getByRole('button', { name: 'Finish workout' }).click().catch(() => {});
     await page.getByRole('button', { name: String(rpe), exact: true }).click();
-    await page.getByRole('button', { name: 'Save workout' }).click(); await page.waitForTimeout(2500);
+    if (await page.locator('#sp-took').count() && await page.locator('#sp-took').inputValue() === '') { await page.locator('#sp-took').fill('30'); await page.locator('#sp-took').blur(); } await page.getByRole('button', { name: 'Save workout' }).click(); await page.waitForTimeout(2500);
   };
   await doWorkout(6);
   check(prof().strength?.progress?.['bw-squat']?.next === 'up', 'all sets done at effort 6: the squat progresses');

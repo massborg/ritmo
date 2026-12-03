@@ -42,6 +42,20 @@ export function isSameRun(a: Activity, b: Activity): boolean {
   return Math.abs(a.distanceM - b.distanceM) / big < 0.05;
 }
 
+/** The copy that stays takes what only the other copy has: laps, heart rate, cadence, climb, and the track when it
+ *  has none (update 6, D7.5). Nothing moves from a Strava copy into a run from another source: Strava's terms keep
+ *  its data with the runner, and such a run can be posted. */
+export function fillGaps(keep: Activity, other: Activity): Activity {
+  if (other.source === 'strava' && keep.source !== 'strava') return keep;
+  const out = { ...keep };
+  if (!out.laps?.length && other.laps?.length) out.laps = other.laps;
+  if (!out.streams?.length && other.streams?.length) out.streams = other.streams;
+  if (out.avgHr == null && other.avgHr != null) { out.avgHr = other.avgHr; out.maxHr = out.maxHr ?? other.maxHr; }
+  if (out.avgCadence == null && other.avgCadence != null) out.avgCadence = other.avgCadence;
+  if (out.elevGainM == null && other.elevGainM != null) out.elevGainM = other.elevGainM;
+  return out;
+}
+
 export interface MergeResult {
   activities: Activity[];
   added: number;
@@ -86,16 +100,20 @@ export function merge(existing: Activity[], incoming: Activity[]): MergeResult {
       // Strava's terms let Ritmo show Strava data only to the runner, so a copy of the same run from a file, a watch or
       // Health becomes the run's source (and the run can be posted); a Strava copy never replaces such a copy
       const shareable = (x: Activity) => x.source !== 'strava' && x.source !== 'manual' && x.source !== 'sample';
-      const takeInc = cur.source === 'strava' && shareable(inc) ? true : inc.source === 'strava' && shareable(cur) ? false : inc.detailScore > cur.detailScore;
+      // Source order (update 6, D7.5): Garmin first, then the other watches, files and health apps by how much detail
+      // they carry, and Strava last
+      const takeInc = cur.source === 'strava' && shareable(inc) ? true : inc.source === 'strava' && shareable(cur) ? false
+        : inc.source === 'garmin' && cur.source !== 'garmin' && shareable(cur) ? true : cur.source === 'garmin' && inc.source !== 'garmin' ? false
+          : inc.detailScore > cur.detailScore;
       if (takeInc) {
         // What the runner told us stays: the planned session link, reps they entered, race marks
-        list[match] = { ...inc, id: cur.id, sourceIds, isRace: cur.isRace || inc.isRace, notRace: cur.notRace, plannedSessionId: cur.plannedSessionId ?? inc.plannedSessionId,
+        list[match] = { ...fillGaps(inc, cur), id: cur.id, sourceIds, isRace: cur.isRace || inc.isRace, notRace: cur.notRace, noPb: cur.noPb, okPb: cur.okPb, plannedSessionId: cur.plannedSessionId ?? inc.plannedSessionId,
           reps: cur.reps ?? inc.reps, segmentKinds: cur.segmentKinds ?? inc.segmentKinds, media: cur.media ?? inc.media, name: cur.name !== 'Run' ? cur.name : inc.name, device: inc.device ?? cur.device,
           // A run the runner deleted stays deleted when a better copy arrives
           deletedAt: cur.deletedAt, gear: inc.gear ?? cur.gear, shoeId: cur.shoeId ?? inc.shoeId };
         replaced++;
       } else {
-        list[match] = { ...cur, sourceIds, gear: cur.gear ?? inc.gear, device: cur.device ?? inc.device, plannedSessionId: cur.plannedSessionId ?? inc.plannedSessionId, reps: cur.reps ?? inc.reps, media: cur.media ?? inc.media };
+        list[match] = { ...fillGaps(cur, inc), sourceIds, gear: cur.gear ?? inc.gear, device: cur.device ?? inc.device, plannedSessionId: cur.plannedSessionId ?? inc.plannedSessionId, reps: cur.reps ?? inc.reps, media: cur.media ?? inc.media };
         duplicates++;
       }
     }

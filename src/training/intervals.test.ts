@@ -37,7 +37,8 @@ describe('splitting a run into intervals (update 2, §2)', () => {
     expect(r.segments.filter((x) => x.kind === 'recovery')).toHaveLength(5);
     expect(r.segments[r.segments.length - 1].kind).toBe('cooldown');
     expect(r.summary?.avgRecoveryS).toBeGreaterThan(140);
-    expect(r.summary?.note).toMatch(/^Even reps: only \d+ s\/km between fastest and slowest/);
+    // 3:14 to 3:24 is a 5% spread: not "even" (update 6: only said within 3%)
+    expect(r.summary?.note).toMatch(/^Stride \d was the fastest, \d+ s\/km quicker than the slowest/);
     expect(r.segments.find((x) => x.kind === 'stride')?.avgHr).toBeTruthy();
   });
 

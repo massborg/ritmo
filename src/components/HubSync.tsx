@@ -9,7 +9,7 @@ import { useApp } from '../app/AppContext';
 import * as hub from '../data/hub';
 import { avatarUrl, uploadSmallAvatar } from '../data/avatar';
 import { fetchRunDetail } from '../data/store';
-import { autoPostCandidates, autoPostOn, DEFAULT_TRIM_M } from '../training/autopost';
+import { autoPostCandidates, autoPostOn, autoPostsLog, DEFAULT_TRIM_M } from '../training/autopost';
 import { buildRunPost } from './PostToHub';
 import { resolvePbs, ritmoBests, shareableRuns, weekStreak } from '../training/profile-pbs';
 
@@ -100,26 +100,18 @@ export function HubSync() {
     return () => clearTimeout(t);
   }, [joined, uid, data.activities, data.mode, prefs, on]);
 
-  // ---- Post new strength sessions (update 3, §6): Ritmo's own data, so no Strava rule; on by default, to followers ----
+  // ---- Post new strength and HYROX sessions and other sports (updates 3, 4 and 6): Ritmo's own data, so no Strava
+  // rule; on by default, to followers. Each kind has its own switch in Hub and privacy. ----
   const strengthTried = useRef(new Set<string>());
   useEffect(() => {
-    if (!joined || !uid || !prefs?.autoSince || !on || prefs?.autoPostStrength === false) return;
+    if (!joined || !uid || !prefs?.autoSince || !on) return;
     const t = setTimeout(async () => {
-      // HYROX sessions too (update 4, task 5), under the same setting
-      const recent = (data.profile.log ?? []).filter((e) => (e.kind === 'strength' && e.strength && !e.strength.postId || e.kind === 'hyrox' && e.hyrox && !e.hyrox.postId) && !strengthTried.current.has(e.id)
-        // Only recent sessions, by when they were done (not when they were typed in): logging an old workout or
-        // an old race result never floods the feed
-        && e.at >= prefs.autoSince! && Date.now() - new Date(sessionTime(e)).getTime() < 3 * 86400e3);
+      const now = new Date();
+      const recent = (data.profile.log ?? []).filter((e) => !strengthTried.current.has(e.id) && autoPostsLog(e, { prefs: { ...prefs, autoPost: on }, now, doneAt: sessionTime(e) }));
       for (const e of recent) {
         strengthTried.current.add(e.id);
-        try {
-          // One post per workout, whatever happens: the post's id comes from the workout's own id, so a second try
-          // (another tab, a reload before the id was saved) can never post it twice
-          const id = await stablePostId(e.id);
-          const have = await hub.postById(id).catch(() => undefined);
-          if (!have) await hub.createPost((e.hyrox ? buildHyroxPost : buildStrengthPost)(e, { uid, id, visibility: prefs?.audience ?? 'followers' }));
-          fns.current.updateLog(e.id, e.hyrox ? { hyrox: { ...e.hyrox, postId: id } } : { strength: { ...e.strength!, postId: id } });
-        } catch { strengthTried.current.delete(e.id); }
+        try { fns.current.updateLog(e.id, postedPatch(e, await postLog(e, { uid, visibility: prefs?.audience ?? 'followers' }))); }
+        catch { strengthTried.current.delete(e.id); }
       }
     }, 2000);
     return () => clearTimeout(t);
@@ -132,6 +124,29 @@ export function HubSync() {
 export function sessionTime(e: LogEntry): string {
   if (e.hyrox?.startedAt) return e.hyrox.startedAt;
   return e.date && e.date !== ymd(new Date(e.at)) ? new Date(`${e.date}T12:00:00`).toISOString() : e.at;
+}
+
+/** Put a logged session on the Hub and return its post id. One post per session, whatever happens: the post's id
+ *  comes from the session's own id, so a second try (another tab, a reload before the id was saved, a tap on
+ *  "Post to Hub" while automatic posting is at work) can never post it twice. */
+export async function postLog(e: LogEntry, o: { uid: string; visibility: hub.Visibility }): Promise<string> {
+  const id = await stablePostId(e.id);
+  const have = await hub.postById(id).catch(() => undefined);
+  if (!have) await hub.createPost((e.hyrox ? buildHyroxPost : e.kind === 'cross' ? buildCrossPost : buildStrengthPost)(e, { ...o, id }));
+  return id;
+}
+/** The change that records a session's post on the session itself */
+export const postedPatch = (e: LogEntry, id: string): Partial<LogEntry> => e.hyrox ? { hyrox: { ...e.hyrox, postId: id } } : e.strength ? { strength: { ...e.strength, postId: id } } : { postId: id };
+
+/** Another sport as a Hub post (update 6, D2): the sport, time, distance when it was recorded, effort and heart rate.
+ *  Its distance is kept out of `distanceM`, which is running distance everywhere on the Hub. */
+export function buildCrossPost(e: LogEntry, o: { uid: string; id: string; visibility: hub.Visibility }): Omit<hub.Post, 'ritmo_count' | 'comment_count' | 'created_at'> {
+  const sport = e.sport ?? 'Cross-training';
+  return {
+    id: o.id, user_id: o.uid, activity_id: null, title: sport, body: null, visibility: o.visibility, show_map: false, show_hr: !!e.avgHr, route: null, city: null,
+    stats: { distanceM: 0, paceS: 0, movingS: Math.max(60, e.durationS ?? (e.minutes ?? 0) * 60), startedAt: e.startedAt ?? sessionTime(e), device: e.recorded ? 'Recorded in Ritmo' : undefined, avgHr: e.avgHr,
+      type: 'cross', typeLabel: sport, cross: { sport, distanceM: e.distanceM, effort: e.rpe } },
+  };
 }
 
 /** A UUID made from a text (SHA-256), so the same workout always gets the same post id */
@@ -160,7 +175,7 @@ export function buildStrengthPost(e: LogEntry, o: { uid: string; id: string; vis
 export function buildHyroxPost(e: LogEntry, o: { uid: string; id: string; visibility: hub.Visibility }): Omit<hub.Post, 'ritmo_count' | 'comment_count' | 'created_at'> {
   const h = e.hyrox!;
   const sum = summarise(h);
-  const top = [{ name: 'Total', dose: clock(h.totalMs) }, ...(sum.runningMs ? [{ name: 'Running', dose: clock(sum.runningMs) }] : []), ...(sum.stationsMs ? [{ name: 'Stations', dose: clock(sum.stationsMs) }] : []), ...(sum.roxzoneMs ? [{ name: 'Roxzone', dose: clock(sum.roxzoneMs) }] : [])];
+  const top = [...(sum.runningMs ? [{ name: 'Running', dose: clock(sum.runningMs) }] : []), ...(sum.stationsMs ? [{ name: 'Stations', dose: clock(sum.stationsMs) }] : []), ...(sum.roxzoneMs ? [{ name: 'Roxzone', dose: clock(sum.roxzoneMs) }] : [])];
   return {
     id: o.id, user_id: o.uid, activity_id: null, title: h.title, body: null, visibility: o.visibility, show_map: false, show_hr: false, route: null, city: null,
     stats: { distanceM: 0, paceS: 0, movingS: Math.round(h.totalMs / 1000), startedAt: h.startedAt, device: h.entered ? undefined : 'Recorded in Ritmo',

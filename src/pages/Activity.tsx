@@ -134,7 +134,7 @@ export default function ActivityPage() {
   const setTab = (t: RunTab) => { setTabState(t); try { sessionStorage.setItem(TAB_KEY, t); } catch { /* */ } };
   const { run: a, loading } = useRunDetail(data.activities.find((x) => x.id === id), data.mode === 'real');
   const { post, reload: reloadPost } = useRunPost(a);
-  const iv = useMemo(() => (a ? splitRun(a, data.profile.units, data.profile.strideRule) : undefined), [a, data.profile.units, data.profile.strideRule]);
+  const iv = useMemo(() => (a ? splitRun(a, data.profile.units, data.profile.strideRule, paces ? { easyFastS: paces.easy[0], tempoS: paces.threshold[1] } : {}) : undefined), [a, data.profile.units, data.profile.strideRule, paces]);
   const [title, setTitle] = useState(a?.name ?? '');
   useEffect(() => { setTitle(a?.name ?? ''); }, [a?.id, a?.name]);
   if (!a || !iv) return <Empty title="Run not found" action={<Link to="/you" className="btn">Back</Link>} />;

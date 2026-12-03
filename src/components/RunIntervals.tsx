@@ -9,8 +9,8 @@ import { pace as fmtPace } from '../lib/format';
 
 type Units = 'km' | 'mi';
 type Filter = 'all' | SegmentKind;
-const TYPE: Record<SegmentKind, string> = { warmup: 'Warm up', run: 'Interval', recovery: 'Recovery', cooldown: 'Cool down', split: 'Split', stride: 'Stride' };
-const DOT: Record<SegmentKind, string> = { warmup: 'z1', run: 'z5', recovery: 'z1', cooldown: 'z1', split: 'z2', stride: 'z4' };
+const TYPE: Record<SegmentKind, string> = { warmup: 'Warm up', run: 'Interval', recovery: 'Recovery', cooldown: 'Cool down', split: 'Split', stride: 'Stride', steady: 'Steady' };
+const DOT: Record<SegmentKind, string> = { warmup: 'z1', run: 'z5', recovery: 'z1', cooldown: 'z1', split: 'z2', stride: 'z4', steady: 'z3' };
 type Mark = 'warmup' | 'stride' | 'run' | 'recovery' | 'cooldown';
 const MARKS: { kind: Mark; label: string }[] = [{ kind: 'warmup', label: 'Warm-up' }, { kind: 'stride', label: 'Stride' }, { kind: 'run', label: 'Interval' }, { kind: 'recovery', label: 'Recovery' }, { kind: 'cooldown', label: 'Cool-down' }];
 
@@ -25,7 +25,7 @@ export function RunIntervals({ iv, units, onMark }: { iv: Intervals; units: Unit
   if (iv.method === 'none') return <p className="muted">{iv.footnote}</p>;
   const reps = iv.reps;
   // The summary card shows the interval set; for an easy run with strides it shows the strides
-  const card = reps.length ? reps : iv.strides?.reps ?? [];
+  const card = reps.length ? reps : iv.steady ? [] : iv.strides?.reps ?? [];
   const s = iv.summary;
   const shown = iv.segments.filter((x) => filter === 'all' || x.kind === filter);
   const kinds = [...new Set(iv.segments.map((x) => x.kind))];
@@ -53,7 +53,18 @@ export function RunIntervals({ iv, units, onMark }: { iv: Intervals; units: Unit
           {s.note && <p className={`row caption iv-note${s.ok ? ' ok' : ' warn'}`} style={{ gap: 6 }}>{s.ok ? <CheckCircle2 size={16} strokeWidth={2} aria-hidden="true" /> : <AlertTriangle size={16} strokeWidth={2} aria-hidden="true" />}{s.note}</p>}
         </section>
       )}
-      {iv.strides && reps.length > 0 && (
+      {iv.steady && !reps.length && (
+        <section className="card stack-sm" aria-labelledby="iv-title">
+          <div className="row-between" style={{ alignItems: 'baseline' }}><h2 id="iv-title" className="label">{iv.title}</h2><span className="caption">{iv.caption}</span></div>
+          <div className="iv-stats">
+            <div><span className="stat">{P(iv.steady.paceS)}</span><span className="caption">Pace</span></div>
+            <div><span className="stat">{segTime(iv.steady.timeS)}</span><span className="caption">Time</span></div>
+            <div><span className="stat">{toU(iv.steady.distanceM).toFixed(2)}</span><span className="caption">{units}</span></div>
+          </div>
+          <p className="row caption iv-note ok" style={{ gap: 6 }}><CheckCircle2 size={16} strokeWidth={2} aria-hidden="true" />{iv.steady.tempo ? 'A continuous block at your tempo pace or faster: the main effort of this run.' : 'A continuous block clearly faster than your easy pace: the main effort of this run, not a cool-down.'}</p>
+        </section>
+      )}
+      {iv.strides && (reps.length > 0 || !!iv.steady) && (
         <section className="card stack-sm strides-group" aria-label="Strides">
           <button type="button" className="row-between strides-head" aria-expanded={stridesOpen} onClick={() => setStridesOpen((x) => !x)}>
             <span className="stack-sm" style={{ gap: 0, textAlign: 'left' }}><span className="status-chip partial" style={{ alignSelf: 'flex-start' }}>Strides ×{iv.strides.reps.length}</span><span className="caption">{iv.strides.line.replace(/^Strides ×\d+ · /, '')}</span></span>
@@ -69,7 +80,7 @@ export function RunIntervals({ iv, units, onMark }: { iv: Intervals; units: Unit
       )}
       {kinds.length > 1 && (
         <div className="row wrap" role="group" aria-label="Show" style={{ gap: 8 }}>
-          {(['all', ...(['warmup', 'stride', 'run', 'recovery', 'cooldown'] as SegmentKind[]).filter((k) => kinds.includes(k))] as Filter[]).map((f) => (
+          {(['all', ...(['warmup', 'stride', 'run', 'steady', 'recovery', 'cooldown'] as SegmentKind[]).filter((k) => kinds.includes(k))] as Filter[]).map((f) => (
             <button key={f} type="button" className={`chip${f === 'stride' ? ' chip-strides' : ''}`} aria-pressed={filter === f} onClick={() => setFilter(f)}>
               {f === 'all' ? 'All' : f === 'stride' ? `Strides ${iv.strides?.reps.length ?? ''}` : f === 'run' ? `Intervals ${reps.length}` : f === 'warmup' ? 'Warm-up' : f === 'cooldown' ? 'Cool-down' : TYPE[f as SegmentKind]}
             </button>
@@ -88,10 +99,10 @@ export function RunIntervals({ iv, units, onMark }: { iv: Intervals; units: Unit
                 <Fragment key={key}>
                   <tr className={`iv-row iv-${x.kind}`} aria-expanded={isOpen} tabIndex={0} onClick={() => setOpen(isOpen ? undefined : key)} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setOpen(isOpen ? undefined : key); } }}>
                     <td>{x.n ?? ''}</td>
-                    <td><span className="row" style={{ gap: 6 }}><span className={`zone-dot ${DOT[x.kind]}`} aria-hidden="true" />{TYPE[x.kind]}</span></td>
+                    <td><span className="row" style={{ gap: 6 }}><span className={`zone-dot ${DOT[x.kind]}`} aria-hidden="true" />{x.kind === 'steady' && x.tempo ? 'Tempo' : TYPE[x.kind]}</span>{x.note && <span className="caption" style={{ display: 'block' }}>{x.note}</span>}</td>
                     <td>{segTime(x.timeS)}</td>
                     <td>{x.distanceM ? toU(x.distanceM).toFixed(2) : '–'}</td>
-                    <td>{P(x.paceS)}</td>
+                    <td>{x.standing ? 'standing' : P(x.paceS)}</td>
                     {onMark && <td className="iv-mark">{x.kind !== 'split' && <button type="button" className="icon-btn" aria-label={`Mark ${TYPE[x.kind].toLowerCase()}${x.n ? ` ${x.n}` : ''} as something else`} onClick={(e) => { e.stopPropagation(); setMarking(x); }}><MoreHorizontal size={18} strokeWidth={2} aria-hidden="true" /></button>}</td>}
                   </tr>
                   {isOpen && <tr className="iv-detail"><td colSpan={onMark ? 6 : 5}><Detail x={x} /></td></tr>}

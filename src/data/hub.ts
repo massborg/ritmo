@@ -22,7 +22,7 @@ export interface HubProfile {
 
 /** "Żammit" → "zammit", "Ħal Far" → "hal far": lower case, no accents, single spaces */
 export const searchName = (s: string) => s.toLowerCase().replace(/ħ/g, 'h').replace(/ł/g, 'l').replace(/ø/g, 'o').replace(/ß/g, 'ss').normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9' -]+/g, ' ').replace(/\s+/g, ' ').trim();
-export interface PostStats { distanceM: number; /** Watch or app that recorded it, e.g. "Garmin Forerunner 965" */ device?: string; movingS: number; paceS: number; /** When the run started (ISO), shown when it differs from the posting day */ startedAt?: string; elevGainM?: number; avgHr?: number; type?: string; typeLabel?: string; badges?: string[]; compliance?: string; /** Challenge posts: which medal to show */ badgeId?: string; /** Challenge posts: which challenge was completed */ challengeId?: string; /** Strength posts (update 3, §6) */ strength?: { exercises: number; sets: number; top: { name: string; dose: string }[] }; /** A HYROX session (update 4, task 5): shown like a strength post, with stations and runs */ hyrox?: boolean }
+export interface PostStats { distanceM: number; /** Watch or app that recorded it, e.g. "Garmin Forerunner 965" */ device?: string; movingS: number; paceS: number; /** When the run started (ISO), shown when it differs from the posting day */ startedAt?: string; elevGainM?: number; avgHr?: number; type?: string; typeLabel?: string; badges?: string[]; compliance?: string; /** Challenge posts: which medal to show */ badgeId?: string; /** Challenge posts: which challenge was completed */ challengeId?: string; /** Strength posts (update 3, §6) */ strength?: { exercises: number; sets: number; top: { name: string; dose: string }[] }; /** A HYROX session (update 4, task 5): shown like a strength post, with stations and runs */ hyrox?: boolean; /** Another sport (update 6, D2): its distance is kept apart from running distance */ cross?: { sport: string; distanceM?: number; effort?: number } }
 export interface Post {
   id: string; user_id: string; activity_id?: string | null; title: string; body?: string | null; visibility: Visibility;
   show_map: boolean; show_hr: boolean; stats: PostStats; route?: [number, number][] | null; city?: string | null;
@@ -102,6 +102,8 @@ export async function postsForRuns(uid: string, runIds: string[]): Promise<Map<s
   return m;
 }
 /** "Hide from Hub" (only the runner sees it, and it is not posted again) and "Change audience" */
+/** A session edited after it was posted: its post follows (title and numbers only) */
+export async function updatePostStats(id: string, title: string, stats: PostStats) { ok(await db().from('posts').update({ title, stats }).eq('id', id)); }
 export async function setPostVisibility(id: string, visibility: Visibility) { ok(await db().from('posts').update({ visibility }).eq('id', id)); }
 /** A runner's posts that the viewer may see, newest first (the database decides what is visible) */
 export async function postsBy(uid: string, order: 'new' | 'fuego' = 'new'): Promise<Post[]> {

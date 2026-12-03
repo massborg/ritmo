@@ -46,11 +46,11 @@ const check = (ok, name) => { console.log(`${ok ? 'PASS' : 'FAIL'}  ${name}`); o
   check(/Added Plank \(2 in workout\)/.test(await toast.innerText()), 'and counts up (2 in workout)');
   await page.getByRole('button', { name: 'Save as a workout' }).click();
   check(await page.locator('#sf-name').getAttribute('placeholder') === 'Strength session 1', 'the name field suggests "Strength session 1"');
-  await page.getByRole('button', { name: 'Save workout' }).click(); await page.waitForTimeout(400);
+  if (await page.locator('#sp-took').count() && await page.locator('#sp-took').inputValue() === '') { await page.locator('#sp-took').fill('30'); await page.locator('#sp-took').blur(); } await page.getByRole('button', { name: 'Save workout' }).click(); await page.waitForTimeout(400);
   check(/Saved as "Strength session 1"/.test(await main()), 'saved with no name: "Strength session 1"');
   await page.getByRole('button', { name: 'Add Side plank', exact: true }).click();
   await page.getByRole('button', { name: 'Save as a workout' }).click();
-  await page.getByRole('button', { name: 'Save workout' }).click(); await page.waitForTimeout(2800);
+  if (await page.locator('#sp-took').count() && await page.locator('#sp-took').inputValue() === '') { await page.locator('#sp-took').fill('30'); await page.locator('#sp-took').blur(); } await page.getByRole('button', { name: 'Save workout' }).click(); await page.waitForTimeout(2800);
   check((prof().strength.templates ?? []).map((t) => t.name).join('|') === 'Strength session 1|Strength session 2', 'the next one is "Strength session 2"');
 
   // ---- Found on Activity

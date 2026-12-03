@@ -9,7 +9,7 @@ import { AppHeader } from '../components/app';
 import { Chips, DateField, Sheet, Stepper } from '../components/inputs';
 import { StatusLine } from '../components/ui';
 import { ExerciseLibrary, NumInput, exclusionNote, stashWorkout, startTemplate } from '../components/StrengthBits';
-import { exById, type Exercise } from '../training/strength';
+import { exById, freeView, type Exercise } from '../training/strength';
 import { MAX_FAVOURITES, defaultLoadType, freeName, nextSessionName, fromUnit, sortTemplates, templateLine, toUnit, type StrengthTemplate, type TemplateExercise, type WeightUnit } from '../training/strength-load';
 import { longDate, parseYmd, ymd } from '../lib/format';
 
@@ -20,7 +20,7 @@ export default function StrengthFree() {
   const nav = useNavigate();
   const [params] = useSearchParams();
   const logMode = params.get('log') === '1';
-  const prefs = data.profile.strength ?? {};
+  const prefs = freeView(data.profile.strength ?? {});
   const unit: WeightUnit = prefs.units ?? 'kg';
   const templates = sortTemplates((prefs.templates ?? []).filter((t) => t.exercises.some((x) => exById.has(x.exerciseId))));
   // The exercise list being built is kept on the device (update 5, U6): a reload or a closed tab does not lose it

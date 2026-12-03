@@ -38,7 +38,7 @@ export function QuickAdd({ open, onClose, start = 'menu' }: { open: boolean; onC
         <Item icon={<StickyNote size={20} strokeWidth={2} aria-hidden="true" />} label="Note" sub="Anything worth remembering" onClick={() => setView('note')} />
         <Item icon={<HeartPulse size={20} strokeWidth={2} aria-hidden="true" />} label="Not feeling 100%" sub="Ill, tired, sore or travelling" onClick={() => setView('unwell')} />
         {hasFlag('body') && <Item icon={<Bandage size={20} strokeWidth={2} aria-hidden="true" />} label="Something hurts" sub="A niggle, pain or injury" onClick={() => setView('hurts')} />}
-        <Item icon={<Flag size={20} strokeWidth={2} aria-hidden="true" />} label="Add a race" sub="Your goal race, a tune-up or a fun run" onClick={() => { close(); nav('/race/new'); }} />
+        <Item icon={<Flag size={20} strokeWidth={2} aria-hidden="true" />} label="Add a race" sub="Your goal race, a tune-up or a fun run" onClick={() => { close(); nav('/races/add'); }} />
       </div>
     </Sheet>
   );

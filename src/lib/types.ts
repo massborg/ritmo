@@ -70,6 +70,10 @@ export interface Activity {
   isTimeTrial?: boolean; // an all-out test effort, used to unlock full fitness features
   /** The runner said this was not a race (so race detection leaves it alone) */
   notRace?: boolean;
+  /** Best efforts in this run the runner said are not real (a GPS jump), and ones they said are real after Ritmo
+   *  left them out (update 6, D7.2). By distance in whole metres: 1000, 1609, 3000... */
+  noPb?: number[];
+  okPb?: number[];
   /** Parts of the run the runner marked by hand on Splits (update 4): warm-up, stride, interval, recovery or cool-down, by the second each part starts at */
   segmentKinds?: Record<string, 'warmup' | 'stride' | 'run' | 'recovery' | 'cooldown'>;
   /** The planned session this run was logged against ("I've done this run") */
@@ -152,6 +156,10 @@ export interface Race {
   goalS?: number;
   priority: RacePriority;
   resultActivityId?: string;
+  /** What kind of race (update 6, D5): a HYROX race can be a B or C race in a running plan, and the other way round */
+  kind?: 'road' | 'hyrox' | 'trail' | 'xc';
+  /** A race longer than the main race, run as a long run, not raced (update 6, D5) */
+  asLongRun?: boolean;
 }
 
 export interface Injury {
@@ -247,6 +255,10 @@ export interface HubPrefs {
   shareIds?: string[];
   /** Post strength sessions automatically (update 3, §6; on by default, to followers) */
   autoPostStrength?: boolean;
+  /** HYROX sessions (update 6, D2): its own choice; follows the strength choice until set */
+  autoPostHyrox?: boolean;
+  /** Other sports: bike, swim, walk and so on (update 6, D2). On by default. */
+  autoPostOther?: boolean;
 }
 
 export interface TrainingSettings {
@@ -284,6 +296,8 @@ export interface LogEntry {
   /** Another sport recorded live or imported from a watch (update 5, U1): exact time, distance when there is one,
    *  average heart rate, when it started, and where it came from. `importId` stops the same file being added twice. */
   durationS?: number; distanceM?: number; avgHr?: number; startedAt?: string; recorded?: boolean; importId?: string;
+  /** The Hub post made for another sport (update 6, D2). Strength and HYROX keep theirs inside their own record. */
+  postId?: string;
   /** Strength (update 3, §5): what was done, recorded in Ritmo or logged by hand */
   strength?: StrengthLog;
   /** A HYROX simulation, station practice or race (update 4, task 5) */
@@ -380,6 +394,9 @@ export interface PlannedSession {
   /** For a swapped session: the type that was actually run */
   swappedTo?: SessionType;
   movedFrom?: string;
+  /** Changed, or added, for a B or C race (update 6, D5): which race, and what this session is for it. Shown as
+   *  "Changed" on Training. */
+  forRace?: { id: string; name: string; priority: 'B' | 'C'; what: 'race' | 'taper' | 'sharpener' | 'recovery' | 'easy'; /** The session it replaced: "Threshold: 4 x 8 min" */ was?: string };
   /** A second, easy run the same day (doubles) */
   second?: { distanceM: number; durationS: number; title: string; detail: string };
   /** The runner changed this session (update 3, §8): when, and what the plan had, for "Reset to plan" */
@@ -398,7 +415,7 @@ export type Phase = 'base' | 'build' | 'peak' | 'taper' | 'recovery' | 'race';
 export interface PlanChange {
   id: string;
   at: string; // ISO
-  reason: 'missed' | 'harder' | 'easier' | 'illness' | 'race-date' | 'moved' | 'rebuilt' | 'pain' | 'paces' | 'edited';
+  reason: 'missed' | 'harder' | 'easier' | 'illness' | 'race-date' | 'moved' | 'rebuilt' | 'pain' | 'paces' | 'edited' | 'race';
   summary: string; // plain-English explanation shown to the runner
 }
 

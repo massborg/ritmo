@@ -218,6 +218,7 @@ export function SessionSheet({ date, onClose }: { date?: string; onClose: () => 
               {s.edited && <span className="tag edited-tag" style={{ alignSelf: 'flex-start' }}>Your version</span>}
               {s.type !== 'rest' && <p className="caption">{sessionAmount(s, U)} · {s.focus}{phase ? ` · ${PHASE_LABEL[phase.phase]} phase` : ''}</p>}
               {s.changedFor && s.status === 'planned' && <p className="caption"><s>{s.changedFor.title}{s.changedFor.distanceM > 0 ? ` · ${plannedNum(s.changedFor.distanceM, U)} ${U}` : ''}</s> · changed for your {s.changedFor.label}</p>}
+              {s.forRace && s.status === 'planned' && <p className="caption race-changed">{s.forRace.what === 'race' ? <span className="status-chip race-chip">{s.forRace.priority} race</span> : <span className="status-chip partial">Changed</span>} {forRaceLine(s)}</p>}
               <p>{s.purpose}</p>
               {s.strengthPlan && <StrengthCard session={s} compact />}
               {s.type !== 'rest' && s.steps.length > 0 && <ol className="ol-steps caption">{s.steps.map((st, i) => <li key={i}><strong style={{ color: 'var(--ink)' }}>{localise(st.label, U)}</strong> {localise(st.detail ?? '', U)}</li>)}</ol>}
@@ -250,6 +251,16 @@ export function SessionSheet({ date, onClose }: { date?: string; onClose: () => 
     </>
   );
 }
+
+/** Why a session was changed for a B or C race (update 6, D5): "sharpener, was Threshold: 4 x 8 min" */
+const forRaceLine = (s: PlannedSession): string => {
+  const f = s.forRace!;
+  const was = f.was ? `, was ${f.was.replace(/^\w/, (c) => c.toLowerCase())}` : '';
+  return f.what === 'race' ? (f.priority === 'B' ? 'Tune-up race' : 'Training race')
+    : f.what === 'sharpener' ? `Sharpener for ${f.name}${was}`
+      : f.what === 'taper' ? `Mini taper for ${f.name}${was}`
+        : f.what === 'recovery' ? `Recovery after ${f.name}${was}` : `For ${f.name}${was}`;
+};
 
 function StatusChip({ s }: { s: PlannedSession }) {
   if (s.status === 'done') return <span className="status-chip done">Done</span>;
@@ -287,7 +298,7 @@ export function RestOfWeek({ from }: { from: string }) {
             <li key={d} data-drop-date={d} className={dropClass(d) || undefined}>
               <button className="rw-row" onClick={() => setOpen(d)} {...(canDrag ? handle(s!.id, s!.title) : {})}>
                 <span className="rw-day"><span className="label">{DAY_SHORT[weekday(parseYmd(d))]}</span><span className="caption">{parseYmd(d).getDate()}</span></span>
-                <span className="rw-main"><span className="label">{s ? s.title : 'Nothing planned'}</span>{s && s.type !== 'rest' && <span className="caption">{sessionAmount(s, U)}</span>}{s?.changedFor && s.status === 'planned' && <span className="caption"><s>{s.changedFor.title}</s> · changed for your {s.changedFor.label}</span>}</span>
+                <span className="rw-main"><span className="label">{s ? s.title : 'Nothing planned'}</span>{s && s.type !== 'rest' && <span className="caption">{sessionAmount(s, U)}</span>}{s?.changedFor && s.status === 'planned' && <span className="caption"><s>{s.changedFor.title}</s> · changed for your {s.changedFor.label}</span>}{s?.forRace && s.status === 'planned' && <span className="caption race-changed">{s.forRace.what === 'race' ? <span className="status-chip race-chip">{s.forRace.priority} race</span> : <><span className="status-chip partial">Changed</span> {forRaceLine(s)}</>}</span>}</span>
                 {z ? <span className="zone-chip"><span className={`zone-dot z${z}`} aria-hidden="true" />Z{z}</span> : s?.type === 'rest' ? <span className="caption">Rest</span> : null}
                 <ChevronRight size={18} strokeWidth={2} aria-hidden="true" />
               </button>
@@ -354,7 +365,7 @@ export function MonthPlan({ initial }: { initial?: string }) {
   );
 }
 
-const REASON: Record<string, string> = { missed: 'Missed session', harder: 'Harder than planned', easier: 'Easier than planned', illness: 'Illness', 'race-date': 'Race date', moved: 'Moved', rebuilt: 'Plan update', pain: 'Pain logged', paces: 'Paces updated', edited: 'Your change' };
+const REASON: Record<string, string> = { missed: 'Missed session', harder: 'Harder than planned', easier: 'Easier than planned', illness: 'Illness', 'race-date': 'Race date', race: 'Race', moved: 'Moved', rebuilt: 'Plan update', pain: 'Pain logged', paces: 'Paces updated', edited: 'Your change' };
 
 /** Plan changes: collapsed, with the latest change visible. Also the plan itself (phases, races, rebuild). */
 export function PlanChanges() {
@@ -397,7 +408,8 @@ export function PlanChanges() {
           {races.length > 0 && <p className="caption">Races: {races.map((r) => <Link key={r.id} to={`/race/${r.id}`} className="label" style={{ marginRight: 8 }}>{r.name}</Link>)}</p>}
           <div className="row wrap">
             <button className="btn btn-small" disabled={busy} aria-busy={busy} onClick={() => { setBusy(true); setMsg(undefined); setTimeout(() => { const r = rebuildMyPlan(); setBusy(false); if (r.ok) nav('/?rebuilt=1'); else setMsg(r.message); }, 50); }}><RefreshCw size={18} strokeWidth={2} aria-hidden="true" />{busy ? 'Rebuilding your plan…' : 'Rebuild plan'}</button>
-            <button className="btn btn-small btn-ghost" onClick={() => nav('/race/new')}>Add race</button>
+            <button className="btn btn-small btn-ghost" onClick={() => nav('/races/add')}>Add races</button>
+            {races.length > 0 && <Link to="/races" className="btn btn-small btn-ghost">Your races</Link>}
           </div>
           {msg && <div role="alert"><StatusLine kind="warning">{msg}</StatusLine></div>}
         </div>

@@ -147,6 +147,10 @@ export function groupsOf(e: Exercise): ExGroup[] {
   return [...g];
 }
 
+/** Does this logged session move the strength plan on (update 6, D7.4)? Only the plan's own sessions do: one done
+ *  for a planned session, or the plan's workout played in Ritmo. Free and saved workouts are history only. */
+export const movesStrengthPlan = (s: { sessionId?: string; source?: string } | undefined): boolean => !!s && (!!s.sessionId || s.source === 'ritmo');
+
 // ---------------------------------------------------------------- History, from the log
 
 interface Logged { date: string; at?: string; kind: string; strength?: { exercises: { id: string; name: string; sets: SetLog[] }[] } }

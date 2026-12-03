@@ -122,7 +122,7 @@ const ymd = (d) => { const x = new Date(d); return `${x.getFullYear()}-${String(
   const sum = await page.locator('main').innerText();
   check(/Time/.test(sum) && /Exercises\s*1/.test(sum) && /Sets\s*2/.test(sum) && /How did it feel/.test(sum), 'a summary: time, exercises, sets, and "How did it feel?"');
   await page.getByRole('button', { name: '7', exact: true }).click();
-  await page.getByRole('button', { name: 'Save workout' }).click(); await page.waitForTimeout(3000);
+  if (await page.locator('#sp-took').count() && await page.locator('#sp-took').inputValue() === '') { await page.locator('#sp-took').fill('30'); await page.locator('#sp-took').blur(); } await page.getByRole('button', { name: 'Save workout' }).click(); await page.waitForTimeout(3000);
   const log = (prof().log ?? []).find((e) => e.kind === 'strength');
   check(!!log && log.rpe === 7 && log.strength.sessionId === s.id && log.strength.exercises[0].sets.length === 2 && log.strength.exercises[0].sets[0].reps === 13, 'saved with its sets (13 reps), effort and the planned session');
   check(prof().strength?.last?.['bw-squat']?.reps === 13, 'reps are remembered per exercise');

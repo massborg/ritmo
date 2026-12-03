@@ -38,7 +38,7 @@ const check = (ok, name) => { console.log(`${ok ? 'PASS' : 'FAIL'}  ${name}`); o
     if (await add.count() && await add.isEnabled()) await add.click();
     await p.getByRole('button', { name: 'Save as a workout' }).click();
     await p.locator('#sf-name').fill(name);
-    await p.getByRole('button', { name: 'Save workout' }).click();
+    if (await p.locator('#sp-took').count() && await p.locator('#sp-took').inputValue() === '') { await p.locator('#sp-took').fill('30'); await p.locator('#sp-took').blur(); } await p.getByRole('button', { name: 'Save workout' }).click();
   };
 
   // ---- 1. Saved, then reloaded 300 ms later

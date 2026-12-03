@@ -21,7 +21,9 @@ describe('the You page for all sports', () => {
     expect(t[0].seconds).toBe(4340);
     expect(t[1].seconds).toBe(3600);
     expect(t[2].seconds).toBe(135 * 60);
-    expect(hoursMinutes(26 * 3600 + 14 * 60 + 30)).toBe('26:14');
+    expect(hoursMinutes(26 * 3600 + 14 * 60 + 30)).toBe('26 h 14 min');
+    expect(hoursMinutes(2 * 3600 + 29 * 60)).toBe('2 h 29 min');
+    expect(hoursMinutes(45 * 60)).toBe('45 min');
   });
   it('strength records: the best set by estimated 1-rep max, the longest hold', () => {
     const r = strengthRecords(log);

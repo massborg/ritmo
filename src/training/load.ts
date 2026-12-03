@@ -4,13 +4,18 @@ import { addDays, parseYmd, ymd, runDay } from '../lib/format';
 import type { HrSetup } from './fitness';
 
 /** Load for one activity, scaled so one hour at threshold is about 100. */
-export function activityLoad(a: Activity, hr: HrSetup, thresholdPace?: number): number {
+export function activityLoad(a: Activity, hr: HrSetup, thresholdPace?: number, fast?: { fastM: number; fastS: number }): number {
   if (a.avgHr && a.avgHr > hr.rest) {
     const r = Math.min(1, (a.avgHr - hr.rest) / (hr.max - hr.rest));
     const trimp = (a.movingS / 60) * r * 0.64 * Math.exp(1.92 * r);
     return trimp * (100 / 183);
   }
   if (thresholdPace && a.distanceM > 0) {
+    // Fast running inside an easy run (update 6, D7.1) counts at its own pace, not the run's average
+    if (fast && fast.fastM > 0 && fast.fastM < a.distanceM && fast.fastS < a.movingS) {
+      const part = (m: number, s: number) => { const i = Math.min(1.25, thresholdPace / (s / (m / 1000))); return (s / 3600) * i * i * 100; };
+      return part(fast.fastM, fast.fastS) + part(a.distanceM - fast.fastM, a.movingS - fast.fastS);
+    }
     const p = a.movingS / (a.distanceM / 1000);
     // Capped: nobody holds 25% faster than threshold for long, so a mistyped time cannot explode the load
     const intensity = Math.min(1.25, thresholdPace / p);
@@ -43,11 +48,11 @@ export interface LoadDay {
   tsb: number; // form, yesterday's ctl - atl
 }
 
-export function loadSeries(activities: Activity[], hr: HrSetup, thresholdPace: number | undefined, to: Date, days = 365, log: LogEntry[] = []): LoadDay[] {
+export function loadSeries(activities: Activity[], hr: HrSetup, thresholdPace: number | undefined, to: Date, days = 365, log: LogEntry[] = [], hidden?: (a: Activity) => { fastM: number; fastS: number } | undefined): LoadDay[] {
   const byDay = new Map<string, number>();
   for (const a of activities) {
     const k = runDay(a.startTime);
-    byDay.set(k, (byDay.get(k) ?? 0) + activityLoad(a, hr, thresholdPace));
+    byDay.set(k, (byDay.get(k) ?? 0) + activityLoad(a, hr, thresholdPace, hidden?.(a)));
   }
   // A HYROX session made from a run's laps (id "laps-<run id>") is the same effort as that run: the run already
   // counts, so the entry adds nothing

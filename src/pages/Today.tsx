@@ -497,7 +497,7 @@ export default function Today() {
         <section className="card stack-sm">
           <StatusLine kind="success">Full plans unlocked</StatusLine>
           <p>Your time trial means Ritmo now knows your fitness. You can move on to a plan for a 5K, 10K or longer goal, with pace targets and race predictions.</p>
-          <div className="row wrap"><button className="btn btn-primary" onClick={() => setPlanMsg(buildMyPlan())}>Build my next plan</button><Link to="/race/new" className="btn">Add a race first</Link></div>
+          <div className="row wrap"><button className="btn btn-primary" onClick={() => setPlanMsg(buildMyPlan())}>Build my next plan</button><Link to="/races/add" className="btn">Add a race first</Link></div>
         </section>
       )}
 

@@ -8,7 +8,7 @@ import { FALLBACK_TEXT } from '../coach/coach';
 /** Answers written before Ritmo loaded every run (review #2 fix) may quote wrong totals */
 const DATA_FIX_AT = '2026-11-07T00:00:00.000Z';
 import { ReadinessBar } from '../components/training';
-import { DAY_NAMES, parseYmd, startOfWeek, toUnit, weekday, ymd, addDays } from '../lib/format';
+import { firstName, DAY_NAMES, parseYmd, startOfWeek, toUnit, weekday, ymd, addDays } from '../lib/format';
 import { QUALITY_TYPES, SESSION_SHORT } from '../training/analysis';
 import { Link } from 'react-router-dom';
 import { AppHeader, SampleChip } from '../components/app';
@@ -120,7 +120,7 @@ export default function Coach() {
           </details>
         )}
         {chat.length === 0 && (
-          <div className="bubble bubble-coach"><p>Hello{data.profile.name ? ` ${data.profile.name}` : ''}. {data.activities.length ? 'I know your runs, your plan and how your recent sessions went.' : todaySession ? 'I know your plan, and I will learn more about you with every run you log.' : 'Once you have a plan or log a run, I can answer with your own data.'} What would you like to know?</p></div>
+          <div className="bubble bubble-coach"><p>Hello{firstName(data.profile.name) ? ` ${firstName(data.profile.name)}` : ''}. {data.activities.length ? 'I know your runs, your plan and how your recent sessions went.' : todaySession ? 'I know your plan, and I will learn more about you with every run you log.' : 'Once you have a plan or log a run, I can answer with your own data.'} What would you like to know?</p></div>
         )}
         {chat.map((m) => (
           <div key={m.id} className={`bubble ${m.role === 'coach' ? 'bubble-coach' : 'bubble-runner'}`}>
