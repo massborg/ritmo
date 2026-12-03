@@ -6,6 +6,7 @@ import { ROUTINE_TITLE, type Intensity, type Routine } from './strength';
 import type { Phase, Plan, PlannedSession, PlanWeek, Profile, Race, SessionStep, SessionType, TrainingSettings } from '../lib/types';
 import { addDays, DAY_NAMES, daysBetween, distanceLabel, duration, pace, parseYmd, startOfWeek, uid, weekday, ymd } from '../lib/format';
 import { predictTime, type TrainingPaces } from './fitness';
+import { applyRaces } from './multi-race';
 import { EQUIPMENT, hyroxRunPace, planGoal, stationBlocks, stationExercises, type HyroxGoal } from '../hyrox/plan-goal';
 
 const P = (s: number) => pace(s, 'km', false);
@@ -834,22 +835,13 @@ function generateOne(input: GenInput): GenResult {
     const c = sessions.filter((x) => x.type === 'easy' && (() => { const d = daysBetween(parseYmd(x.date), raceDate); return d >= 2 && d <= 5; })()).sort((a, b) => b.date.localeCompare(a.date))[0];
     if (c) Object.assign(c, { title: 'Easy run and light station run-through', hyrox: { kind: 'run_through' as const }, purpose: 'An easy run, then walk through each station once at a light effort: a few pulls on the SkiErg and rower, one short sled length, 10 lunges, 10 wall balls. Rehearse the movements, do not train them.' });
   }
-  // B and C races inside the plan: the race replaces that day; a B race gets two easy days before; the day after is easy or rest
-  for (const o of input.otherRaces ?? []) {
-    const i = sessions.findIndex((x) => x.date === o.date);
-    if (i < 0 || sessions[i].type === 'race') continue;
-    const sess = raceDay(o.date, o, paces);
-    sess.phase = sessions[i].phase;
-    sess.purpose = o.priority === 'B' ? 'A tune-up race: run it hard, it is great practice and a fitness check.' : 'A training race: treat it as a hard session, not an all-out effort.';
-    sessions[i] = sess;
-    const soften = (j: number, why: string) => {
-      const x = sessions[j];
-      if (!x || x.type === 'rest' || x.type === 'race' || !HARD_TYPES.includes(x.type)) return;
-      sessions[j] = { ...easyRun(x.date, Math.min(10, x.distanceM / 1000 * 0.7), x.phase, { paces, race }, { why }), id: x.id };
-    };
-    soften(i - 1, `Easy the day before ${o.name}.`);
-    if (o.priority === 'B') soften(i - 2, `Easy two days before ${o.name}, a short taper for a tune-up race.`);
-    soften(i + 1, `Easy the day after ${o.name}, to recover.`);
+  // B and C races inside the plan (update 6, D5): only the days around each one change; see multi-race.ts
+  if (input.otherRaces?.length) {
+    const res = applyRaces({ sessions, weeks, others: input.otherRaces, aRace: race, today: ymd(start), paces,
+      easy: (date, km, phase, why, title) => easyRun(date, km, phase, { paces, race }, { why, title }),
+      rest: (date, phase, why) => restDay(date, phase, why) });
+    for (const c of res.changes) plan.changes.push({ id: `race:${c.raceId}`, at: new Date().toISOString(), reason: 'race', summary: c.summary });
+    warnings.push(...res.warnings);
   }
 
   // An injury noted in the profile (or an open care plan) changes the start of the plan: no hard sessions and
@@ -931,7 +923,7 @@ export function validatePlan(plan: Plan, paces: TrainingPaces): string[] {
     if (partialFirst || runs.length < 3 || total === 0 || runs.some((s) => s.type === 'race' || s.phase === 'taper')) continue;
     // A marathon or half-marathon long run may be a larger share (see LONG_TARGET)
     const lim = (s: PlannedSession) => (s.type === 'long' && plan.goal !== 'hyrox' ? Math.max(MAX_SHARE, ...Object.values(LONG_TARGET).map((x) => x.share)) : s.hyrox ? HX_KEY_SHARE : MAX_SHARE);
-    for (const s of runs) if (!s.hyrox?.kind.startsWith('sim') && s.distanceM > total * lim(s) + 500) out.push(`${s.date} ${s.title}: ${Math.round(s.distanceM / total * 100)}% of the week of ${wk}`);
+    for (const s of runs) if (!s.hyrox?.kind.startsWith('sim') && s.forRace?.what !== 'race' && s.distanceM > total * lim(s) + 500) out.push(`${s.date} ${s.title}: ${Math.round(s.distanceM / total * 100)}% of the week of ${wk}`);
   }
   const sorted = [...plan.sessions].sort((a, b) => a.date.localeCompare(b.date));
   for (let i = 1; i < sorted.length; i++) {

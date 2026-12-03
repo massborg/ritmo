@@ -961,7 +961,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
     if (d.plan) {
       const past = d.plan.sessions.filter((s) => s.date < plan.startDate && s.date >= ymd(startOfWeek(parseYmd(plan.startDate))));
       plan.sessions = [...past, ...plan.sessions];
-      plan.changes = [...d.plan.changes, { ...plan.changes[0], id: uid(), summary: why ? `${why} ${plan.changes[0].summary}` : plan.changes[0].summary }];
+      // One entry per B or C race (update 6, D5), replacing the ones the plan before had
+      plan.changes = [...d.plan.changes.filter((c) => c.reason !== 'race'), { ...plan.changes[0], id: uid(), summary: why ? `${why} ${plan.changes[0].summary}` : plan.changes[0].summary }, ...plan.changes.slice(1)];
     }
     return { plan };
   };

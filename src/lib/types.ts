@@ -156,6 +156,10 @@ export interface Race {
   goalS?: number;
   priority: RacePriority;
   resultActivityId?: string;
+  /** What kind of race (update 6, D5): a HYROX race can be a B or C race in a running plan, and the other way round */
+  kind?: 'road' | 'hyrox' | 'trail' | 'xc';
+  /** A race longer than the main race, run as a long run, not raced (update 6, D5) */
+  asLongRun?: boolean;
 }
 
 export interface Injury {
@@ -390,6 +394,9 @@ export interface PlannedSession {
   /** For a swapped session: the type that was actually run */
   swappedTo?: SessionType;
   movedFrom?: string;
+  /** Changed, or added, for a B or C race (update 6, D5): which race, and what this session is for it. Shown as
+   *  "Changed" on Training. */
+  forRace?: { id: string; name: string; priority: 'B' | 'C'; what: 'race' | 'taper' | 'sharpener' | 'recovery' | 'easy' };
   /** A second, easy run the same day (doubles) */
   second?: { distanceM: number; durationS: number; title: string; detail: string };
   /** The runner changed this session (update 3, §8): when, and what the plan had, for "Reset to plan" */
@@ -408,7 +415,7 @@ export type Phase = 'base' | 'build' | 'peak' | 'taper' | 'recovery' | 'race';
 export interface PlanChange {
   id: string;
   at: string; // ISO
-  reason: 'missed' | 'harder' | 'easier' | 'illness' | 'race-date' | 'moved' | 'rebuilt' | 'pain' | 'paces' | 'edited';
+  reason: 'missed' | 'harder' | 'easier' | 'illness' | 'race-date' | 'moved' | 'rebuilt' | 'pain' | 'paces' | 'edited' | 'race';
   summary: string; // plain-English explanation shown to the runner
 }
 

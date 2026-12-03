@@ -354,7 +354,7 @@ export function MonthPlan({ initial }: { initial?: string }) {
   );
 }
 
-const REASON: Record<string, string> = { missed: 'Missed session', harder: 'Harder than planned', easier: 'Easier than planned', illness: 'Illness', 'race-date': 'Race date', moved: 'Moved', rebuilt: 'Plan update', pain: 'Pain logged', paces: 'Paces updated', edited: 'Your change' };
+const REASON: Record<string, string> = { missed: 'Missed session', harder: 'Harder than planned', easier: 'Easier than planned', illness: 'Illness', 'race-date': 'Race date', race: 'Race', moved: 'Moved', rebuilt: 'Plan update', pain: 'Pain logged', paces: 'Paces updated', edited: 'Your change' };
 
 /** Plan changes: collapsed, with the latest change visible. Also the plan itself (phases, races, rebuild). */
 export function PlanChanges() {
