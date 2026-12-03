@@ -17,6 +17,7 @@ export function swapLine(s: PlannedSession, run: Activity | undefined, sessions:
   return `On ${dayLabel(s.date)} you ran ${km ? `${article(km)} ${km} ${ran}` : `an ${ran}`} instead of ${s.title.toLowerCase()}. The ${SESSION_SHORT[s.type] ?? 'session'} won't be added back${next ? `: your next quality session is ${dayLabel(next.date)}'s ${next.title.toLowerCase()}.` : '.'}`;
 }
 import type { TrainingPaces } from './fitness';
+import { hiddenWork, hiddenLine } from './hidden-work';
 import { easyRun, generatePlan, type GenInput, type PlanProblem, restDay } from './generator';
 import { relabelKm } from './session-view';
 
@@ -209,6 +210,19 @@ export function adaptPlan(opts: {
     const a = activities.find((x) => x.id === s.completedActivityId);
     if (!a) continue;
     const actualType = typeOf(a);
+    // A workout hidden inside an easy day (update 6, D7.1): 2 km or more clearly faster than easy
+    const hid = ['easy', 'recovery'].includes(s.type) && ['easy', 'recovery', 'long'].includes(actualType) ? hiddenWork(a, paces) : undefined;
+    if (hid && !has(`harder:${s.id}`)) {
+      const U = profile.units ?? 'km';
+      const race = plan.sessions.find((x) => x.type === 'race' && x.date > s.date && daysBetween(parseYmd(s.date), parseYmd(x.date)) <= 7);
+      const soon = upcoming.filter((x) => ['threshold', 'vo2max', 'tempo', 'hills', 'fartlek', 'progression'].includes(x.type) && daysBetween(parseYmd(s.date), parseYmd(x.date)) <= 2);
+      soon.forEach((x) => toEasy(x, 'Adjusted because your easy day had fast running in it.'));
+      const what = `Your ${dayLabel(s.date)} easy run had ${hiddenLine(hid, U)} in it, so it counts as a hard day.`;
+      log(`harder:${s.id}`, 'harder', race
+        ? `${what} It is race week: the days up to the race stay easy${soon.length ? `, and ${dayLabel(soon[0].date)}'s session is now an easy run` : ''}, so you start fresh.`
+        : soon.length ? `${what} To keep fatigue in check, ${dayLabel(soon[0].date)}'s quality session is now an easy run.`
+          : `${what} No change needed, but keep the next two days truly easy.`);
+    }
     const ranHard = ['easy', 'recovery'].includes(s.type) && ['tempo', 'threshold', 'vo2max', 'race'].includes(actualType);
     const ranLong = s.distanceM > 0 && a.distanceM > s.distanceM * 1.3 && a.distanceM - s.distanceM > 3000;
     if (ranHard || ranLong) {

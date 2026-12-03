@@ -22,6 +22,7 @@ import { disconnectGarmin, finishGarminConnect, garminConnected, pullGarminInbox
 import { disconnectStrava, finishStravaConnect, isStravaRun, pullStravaInbox, requestStravaSync, startStravaConnect, stravaConnected } from '../data/strava';
 import { estimateFitness, type FitnessEstimate, hrSetup, likelyRace, type HrSetup, hrZones, trainingPaces, type TrainingPaces, hrCheck, type HrCheck } from '../training/fitness';
 import { type LoadDay, loadSeries, type Readiness } from '../training/load';
+import { hiddenWork, hiddenLabel, type HiddenWork } from '../training/hidden-work';
 import { asReadiness, readinessScore, type ReadinessScore } from '../training/readiness';
 import { analyse, type Analysis, classify, type Zones, TYPE_LABEL, SESSION_SHORT } from '../training/analysis';
 import { DERIVED_VERSION } from '../training/derive';
@@ -91,6 +92,8 @@ interface Derived {
   hrIssue?: HrCheck;
   /** The run's label on every screen, e.g. "Easy run · swapped from intervals" */
   labelOf: (a: Activity) => string;
+  /** Fast running hidden inside an easy run, if any (update 6, D7.1) */
+  hiddenOf: (a: Activity) => HiddenWork | undefined;
   /** The planned session this run completed or replaced */
   sessionOfRun: (activityId: string) => PlannedSession | undefined;
   aRace?: Race;
@@ -321,7 +324,7 @@ function computeDerived(data: AppData): Derived {
   const fitness = estimateFitness(acts, hr, today, data.races);
   const stage = fitnessStage(acts, fitness, today);
   const paces = fitness && stage.paces ? trainingPaces(fitness.vdot) : undefined;
-  const series = loadSeries(acts, hr, paces?.threshold[1], today, 400, data.profile.log);
+  const series = loadSeries(acts, hr, paces?.threshold[1], today, 400, data.profile.log, (a) => hiddenWork(a, paces));
 
   const monthPaces = new Map<string, TrainingPaces>();
   const pacesAt = (iso: string) => {
@@ -344,6 +347,14 @@ function computeDerived(data: AppData): Derived {
     return t;
   };
 
+  // Fast running hidden inside an easy run (update 6, D7.1): labelled, and a hard day for readiness
+  const hiddenCache = new Map<string, HiddenWork | null>();
+  const hiddenOf = (a: Activity) => {
+    let h = hiddenCache.get(a.id);
+    if (h === undefined) { h = ['easy', 'recovery'].includes(typeOf(a)) ? hiddenWork(a, pacesAt(a.startTime)) ?? null : null; hiddenCache.set(a.id, h); }
+    return h ?? undefined;
+  };
+
   const adapted = data.plan
     ? adaptPlan({ plan: data.plan, activities: acts, feedback: data.feedback, profile: data.profile, today, typeOf, paces: paces ?? trainingPaces(35) })
     : data.plan;
@@ -362,7 +373,7 @@ function computeDerived(data: AppData): Derived {
   // Heart-rate zones that make easy runs look hard (max HR set too low): one check for every screen
   const hrIssue = paces ? hrCheck(acts, hr, paces.easy[0], today) : undefined;
   // Readiness (brief 4A): worked out once here, so every screen shows the same score, word and sentence
-  const readinessToday = readinessScore({ now: today, series, activities: acts, feedback: data.feedback, profile: data.profile, typeOf, zones, paces, todaySession, race: aRace, simple: !stage.predictions, hrSuspect: !!hrIssue });
+  const readinessToday = readinessScore({ now: today, series, activities: acts, feedback: data.feedback, profile: data.profile, typeOf, hidden: hiddenOf, zones, paces, todaySession, race: aRace, simple: !stage.predictions, hrSuspect: !!hrIssue });
   // While an injury is looked after, readiness never says "Ready for hard" (update 4): capped at "Easy day"
   const injuredNow = data.mode === 'real' ? injuryMode(data.profile.body, today) : undefined;
   if (injuredNow && readinessToday.band === 'hard') Object.assign(readinessToday, { band: 'easy', word: 'Easy day', capped: 'injury', line: 'Easy day, capped by injury.', summary: `Your numbers are good, but your ${injuredNow} is still being looked after, so today stays easy. ${readinessToday.summary.replace(/\s*Nothing is holding you back\.?/, '')}`.trim(), swap: undefined });
@@ -394,14 +405,15 @@ function computeDerived(data: AppData): Derived {
   const plannedOn = new Map((plan?.sessions ?? []).filter((s) => s.type !== 'rest').map((s) => [s.date, s]));
   const labelOf = (a: Activity) => {
     const s = sessionByRun.get(a.id);
-    const base = TYPE_LABEL[typeOf(a)];
+    const hid = hiddenOf(a);
+    const base = hid ? hiddenLabel(TYPE_LABEL[typeOf(a)], hid, data.profile.units ?? 'km') : TYPE_LABEL[typeOf(a)];
     if (s?.status === 'swapped') return `${base} · swapped from ${SESSION_SHORT[s.type] ?? s.title.toLowerCase()}`;
     // A run on a day whose planned session another run completed counts as extra ("Easy · extra")
     const day = plannedOn.get(runDay(a.startTime));
     if (!s && day?.completedActivityId) return `${base} · extra`;
     return base;
   };
-  return { planToStore, hrIssue, readinessToday, today, hr, zones, fitness, paces, stage, series, readiness, plan, todaySession, typeOf, labelOf, sessionOfRun, aRace, nextRace, aRaceReadiness, typicalMovingS, athlete, groupOf, weekTarget: target };
+  return { planToStore, hrIssue, readinessToday, today, hr, zones, fitness, paces, stage, series, readiness, plan, todaySession, typeOf, labelOf, hiddenOf, sessionOfRun, aRace, nextRace, aRaceReadiness, typicalMovingS, athlete, groupOf, weekTarget: target };
 }
 
 export function AppProvider({ children }: { children: ReactNode }) {

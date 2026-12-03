@@ -3,6 +3,7 @@
 // show the same number, band word and sentence. It only ever suggests: nothing in the plan changes unless the runner
 // taps a swap.
 import type { Activity, PlannedSession, Profile, Race, SessionFeedback, SessionType } from '../lib/types';
+import { fastText, type HiddenWork } from './hidden-work';
 import { dist, parseYmd, ymd } from '../lib/format';
 import { EASY_FAMILY, QUALITY_TYPES, SESSION_SHORT } from './analysis';
 import { acwr, type LoadDay, type Readiness } from './load';
@@ -59,6 +60,8 @@ export function readinessScore(o: {
   feedback: SessionFeedback[];
   profile: Profile;
   typeOf: (a: Activity) => SessionType;
+  /** Fast running hidden inside an easy run (update 6, D7.1): such a run is a hard day */
+  hidden?: (a: Activity) => HiddenWork | undefined;
   zones?: { zone: number; min: number; max: number }[];
   paces?: TrainingPaces;
   todaySession?: PlannedSession;
@@ -97,7 +100,7 @@ export function readinessScore(o: {
 
   // 2) Recovery since the last hard session
   const endOf = (a: Activity) => new Date(a.startTime).getTime() + (a.durationS || a.movingS) * 1000;
-  const isHard = (a: Activity) => HARD_TYPES.includes(typeOf(a)) || (!o.hrSuspect && !!a.avgHr && !!o.zones && zoneOf(a.avgHr, o.zones) >= 4);
+  const isHard = (a: Activity) => HARD_TYPES.includes(typeOf(a)) || !!o.hidden?.(a) || (!o.hrSuspect && !!a.avgHr && !!o.zones && zoneOf(a.avgHr, o.zones) >= 4);
   const lastHard = activities.filter((a) => endOf(a) <= now.getTime() && now.getTime() - endOf(a) < 14 * 86400000 && isHard(a)).sort((a, b) => endOf(b) - endOf(a))[0];
   // A HYROX simulation or race recorded in Ritmo is a hard session too. It is kept in the log, not with the runs.
   const hyroxHard = (profile.log ?? []).filter((e) => e.kind === 'hyrox' && !!e.hyrox && ['full', 'half_front', 'half_back', 'race'].includes(e.hyrox.mode))
@@ -108,7 +111,8 @@ export function readinessScore(o: {
     const h = (now.getTime() - hardEnd) / 3600000;
     const when = h < 24 ? `${Math.max(1, Math.round(h))} hours ago` : `${Math.round(h / 24)} day${Math.round(h / 24) === 1 ? '' : 's'} ago`;
     const short = lastHard ? SESSION_SHORT[typeOf(lastHard)] : undefined;
-    const what = hyroxHard && hyroxHard.end === hardEnd ? hyroxHard.what : short && short !== 'easy run' && short !== 'long run' ? short : 'run at a hard effort';
+    const hid = lastHard ? o.hidden?.(lastHard) : undefined;
+    const what = hyroxHard && hyroxHard.end === hardEnd ? hyroxHard.what : hid && !HARD_TYPES.includes(typeOf(lastHard!)) ? `easy run with ${fastText(hid, profile.units ?? 'km')}` : short && short !== 'easy run' && short !== 'long run' ? short : 'run at a hard effort';
     if (h < 24) factors.push({ key: 'recovery', name: 'Recovery', value: 'Under 24 h', tone: 'bad', effect: -20, explain: `Your last hard session (${what}) was ${when}.` });
     else if (h < 48) factors.push({ key: 'recovery', name: 'Recovery', value: '24–48 h', tone: 'warn', effect: -8, explain: `Your last hard session (${what}) was ${when}.` });
     else factors.push({ key: 'recovery', name: 'Recovery', value: 'Recovered', tone: 'good', effect: 0, explain: `Your last hard session (${what}) was ${when}.` });

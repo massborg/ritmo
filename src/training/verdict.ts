@@ -3,6 +3,7 @@
 // session run easy is checked as an easy run), and reads only numbers already worked out by analyse and buildReport,
 // so it never disagrees with them.
 import type { Activity, SessionType } from '../lib/types';
+import { hiddenWork, hiddenLine } from './hidden-work';
 import { pace as fmtPace, paceRange, type Units } from '../lib/format';
 import { EASY_FAMILY, STEADY_TYPES, TYPE_LABEL, type Analysis } from './analysis';
 import type { Report } from './report';
@@ -63,7 +64,12 @@ export function buildVerdict(o: {
     const range: [number, number] | undefined = planned?.paceTarget ? [planned.paceTarget.minSPerKm, planned.paceTarget.maxSPerKm]
       : paces ? (type === 'long' ? paces.long : type === 'recovery' ? paces.recovery : paces.easy) : undefined;
     let fast = false;
-    if (range) {
+    // A workout inside an easy day (update 6, D7.1): the average can sit in the easy range while 4 km of it was fast
+    const hid = type !== 'long' ? hiddenWork(a, paces) : undefined;
+    if (hid) {
+      fast = true;
+      checks.push({ ok: false, label: 'Fast running inside an easy day', detail: `${hiddenLine(hid, units)}${range ? ` · easy range ${paceRange(range[0], range[1], units)}` : ''}. This counts as a hard day: keep the next two days easy.` });
+    } else if (range) {
       const r = paceRange(range[0], range[1], units);
       if (avgPace < range[0] - 3) { fast = true; checks.push({ ok: false, label: 'Quicker than your easy range', detail: `${P(avgPace)} · range ${r}. Slow down next time: easy days should feel chatty.` }); }
       else if (avgPace > range[1] + 3) checks.push({ ok: true, label: 'Slower than your easy range is fine', detail: `${P(avgPace)} · range ${r}` });

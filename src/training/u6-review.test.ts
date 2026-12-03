@@ -1,0 +1,92 @@
+// Update 6, D7: the full-review fixes. The examples are the ones in the brief (2 December and 19 October 2026),
+// rebuilt as made-up tracks with the same shape.
+import { describe, expect, it } from 'vitest';
+import type { Activity, Plan, PlannedSession, Profile, StreamPoint } from '../lib/types';
+import { trainingPaces, vdotFromPerformance } from './fitness';
+import { hiddenWork, hiddenLabel } from './hidden-work';
+import { readinessScore } from './readiness';
+import { activityLoad, type LoadDay } from './load';
+import { adaptPlan } from './plan';
+import { hrSetup } from './fitness';
+
+// A 15:53 5K runner: easy 4:14–4:45/km
+const paces = trainingPaces(vdotFromPerformance(5000, 953));
+const profile = { name: 'Ryan Example', units: 'km', theme: 'system', daysAvailable: [0, 1, 2, 3, 4, 5, 6], longRunDay: 6, injuries: [], onboarded: true } as unknown as Profile;
+
+/** A track from blocks of [km, pace s/km], one point every 5 seconds */
+const track = (blocks: [number, number][]): StreamPoint[] => {
+  const out: StreamPoint[] = [{ t: 0, d: 0 }];
+  let t = 0, d = 0;
+  for (const [km, p] of blocks) { const end = d + km * 1000; while (d < end - 0.01) { const step = Math.min(5 * 1000 / p, end - d); d += step; t += step * p / 1000; out.push({ t, d }); } }
+  return out;
+};
+const runOf = (id: string, start: string, blocks: [number, number][], extra: Partial<Activity> = {}): Activity => {
+  const streams = track(blocks), last = streams[streams.length - 1];
+  return { id, source: 'strava', sourceIds: {}, startTime: start, name: 'Morning run', sport: 'run', distanceM: Math.round(last.d), durationS: Math.round(last.t), movingS: Math.round(last.t), detailScore: 1, importedAt: '', streams, ...extra } as Activity;
+};
+// 2 December: planned 7 km easy in race week, ran 15.3 km with 2 × 2 km at about 3:53/km
+const dec2 = runOf('dec2', '2026-12-02T07:00:00.000Z', [[5, 272], [2, 233], [1, 285], [2, 233], [5.3, 275]]);
+const easy8 = runOf('easy8', '2026-12-01T07:00:00.000Z', [[8, 270]]);
+
+describe('a workout hidden inside an easy day (D7.1)', () => {
+  it('finds the 4 km of fast running and labels the run "Easy + 4 km fast"', () => {
+    const h = hiddenWork(dec2, paces)!;
+    expect(h.fastM).toBeGreaterThanOrEqual(3600);
+    expect(h.fastM).toBeLessThanOrEqual(4400);
+    expect(Math.round(h.paceS)).toBeGreaterThanOrEqual(230);
+    expect(Math.round(h.paceS)).toBeLessThanOrEqual(240);
+    expect(hiddenLabel('Easy run', { ...h, fastM: 4000 }, 'km')).toBe('Easy + 4 km fast');
+    expect(hiddenLabel('Easy run', { ...h, fastM: 4000 }, 'mi')).toBe('Easy + 2.5 mi fast');
+  });
+  it('an easy run at easy pace, a few strides, or a run fast all the way is not a hidden workout', () => {
+    expect(hiddenWork(easy8, paces)).toBeUndefined();
+    expect(hiddenWork(runOf('strides', '2026-12-01T07:00:00.000Z', [[6, 270], [0.4, 200], [0.4, 300], [0.4, 200], [1, 280]]), paces)).toBeUndefined();
+    expect(hiddenWork(runOf('tempo', '2026-12-01T07:00:00.000Z', [[1, 270], [8, 225], [0.5, 280]]), paces)).toBeUndefined();
+  });
+  it('works from the stored sections when the track is not loaded (the run list)', () => {
+    const segs = [...Array(12).fill(272), ...Array(5).fill(233), 285, 285, ...Array(5).fill(233), ...Array(14).fill(275)];
+    const light = { ...dec2, streams: undefined, derived: { segs } } as unknown as Activity;
+    expect(hiddenWork(light, paces)?.fastM).toBeGreaterThanOrEqual(3600);
+  });
+  it('readiness counts it as the last hard session', () => {
+    const now = new Date('2026-12-02T18:00:00.000Z');
+    const series: LoadDay[] = [{ date: '2026-12-02', load: 0, ctl: 60, atl: 62, tsb: -2 }];
+    const base = { now, series, activities: [easy8, dec2], feedback: [], profile, typeOf: () => 'easy' as const, paces };
+    const plain = readinessScore(base).factors.find((f) => f.key === 'recovery')!;
+    const flagged = readinessScore({ ...base, hidden: (a) => hiddenWork(a, paces) }).factors.find((f) => f.key === 'recovery')!;
+    expect(plain.value).toBe('Recovered');
+    expect(flagged.value).toBe('Under 24 h');
+    expect(flagged.explain).toMatch(/easy run with 4(\.\d)? km fast/);
+  });
+  it('load counts the fast part at its own pace when there is no heart rate', () => {
+    const hr = hrSetup(profile, [], new Date('2026-12-02T18:00:00.000Z'));
+    const flat = activityLoad(dec2, hr, paces.threshold[1]);
+    expect(activityLoad(dec2, hr, paces.threshold[1], hiddenWork(dec2, paces))).toBeGreaterThan(flat);
+  });
+
+  const session = (id: string, date: string, type: PlannedSession['type'], km: number, extra: Partial<PlannedSession> = {}): PlannedSession => ({
+    id, date, type, title: type === 'easy' ? 'Easy run' : type === 'race' ? 'Race day' : 'Threshold: 3 x 2 km', focus: '', purpose: '', howItHelps: '', steps: [], distanceM: km * 1000, durationS: km * 270, phase: 'taper', status: 'planned', ...extra,
+  });
+  const planOf = (sessions: PlannedSession[]): Plan => ({ id: 'p', createdAt: '', startDate: '2026-11-02', endDate: '2026-12-06', phases: [], sessions, changes: [] } as unknown as Plan);
+  const adapt = (plan: Plan) => adaptPlan({ plan, activities: [dec2], feedback: [], profile, today: new Date('2026-12-02T18:00:00'), typeOf: () => 'easy', paces });
+
+  it('race week: the next quality session becomes easy and Plan changes says why', () => {
+    const out = adapt(planOf([
+      session('wed', '2026-12-02', 'easy', 7, { status: 'done', completedActivityId: 'dec2' }),
+      session('thu', '2026-12-03', 'threshold', 8), session('fri', '2026-12-04', 'easy', 5), session('sun', '2026-12-06', 'race', 5),
+    ]));
+    expect(out.sessions.find((s) => s.id === 'thu')!.type).toBe('easy');
+    expect(out.sessions.find((s) => s.id === 'sun')!.type).toBe('race');
+    const c = out.changes.find((x) => x.id === 'harder:wed')!;
+    expect(c.summary).toMatch(/easy run had 4\.\d km at 3:5\d\/km in it, so it counts as a hard day\. It is race week/);
+    expect(out.changes.filter((x) => x.id.startsWith('harder:'))).toHaveLength(1);
+  });
+  it('quality three days later stays, with a note to keep the next days easy', () => {
+    const out = adapt(planOf([
+      session('wed', '2026-12-02', 'easy', 7, { status: 'done', completedActivityId: 'dec2' }),
+      session('thu', '2026-12-03', 'easy', 8), session('sat', '2026-12-05', 'threshold', 10),
+    ]));
+    expect(out.sessions.find((s) => s.id === 'sat')!.type).toBe('threshold');
+    expect(out.changes.find((x) => x.id === 'harder:wed')!.summary).toMatch(/keep the next two days truly easy/);
+  });
+});
