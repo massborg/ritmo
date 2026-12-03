@@ -80,7 +80,7 @@ export function RunCharts({ a, reps, units, zones }: { a: Activity; reps: Segmen
       {CHARTS.map((c) => {
         const vals = pts.map((p) => p[c.key]);
         const have = vals.filter((v): v is number => v != null);
-        if (have.length < 5) return c.key === 'pace' || c.key === 'hr' ? <p key={c.key} className="caption chart-missing">{c.key === 'hr' ? 'No heart rate recorded' : 'No pace recorded'}</p> : null;
+        if (have.length < 5) return c.key === 'pace' || c.key === 'hr' ? <p key={c.key} className="caption chart-missing">{c.key === 'hr' ? (a.avgHr ? `Average heart rate ${Math.round(a.avgHr)} bpm. This run came without heart rate over time, so there is no chart.` : 'No heart rate recorded') : 'No pace recorded'}</p> : null;
         // Pace: trim slow outliers (stops) so the reps stay readable
         const sorted = [...have].sort((x, y) => x - y);
         const lo = c.key === 'pace' ? sorted[Math.floor(sorted.length * 0.01)] : sorted[0];

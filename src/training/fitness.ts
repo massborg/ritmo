@@ -253,7 +253,18 @@ export function recentBest(activities: Activity[], distanceM: number, at = new D
 
 /** Race prediction: from fitness, but never slower than something the runner has actually run in the last 8 weeks. */
 export function predictRace(vdot: number, distanceM: number, activities: Activity[], at = new Date()): { timeS: number; fromRecentBest?: { timeS: number; date: string } } {
-  const model = predictTime(vdot, distanceM);
+  let model = predictTime(vdot, distanceM);
+  // The estimate for a distance matches the race it is based on (update 6, D7.6): GPS reads a 5K as 4.98 or 5.02 km,
+  // which moved the estimate a second or two off the official time (15:55 beside a 15:53 race). A race or time trial
+  // at this distance in the last 120 days, within 1.5% of the model, is the estimate.
+  const from = at.getTime() - 120 * 86400000;
+  for (const a of activities) {
+    if (!a.isRace && !a.isTimeTrial) continue;
+    const t = new Date(a.startTime).getTime();
+    if (t < from || t > at.getTime()) continue;
+    const official = officialTimeS(a, distanceM);
+    if (official && official < model && model <= official * 1.015) model = official;
+  }
   const pb = recentBest(activities, distanceM, at);
   return pb && pb.timeS < model ? { timeS: pb.timeS, fromRecentBest: pb } : { timeS: model };
 }

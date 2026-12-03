@@ -8,7 +8,8 @@ import { crossLoad } from './load';
 
 export const inRange = (d: string, from: string, to: string) => d >= from && d <= to;
 /** "26:14": hours and minutes */
-export const hoursMinutes = (s: number) => `${Math.floor(s / 3600)}:${String(Math.floor((s % 3600) / 60)).padStart(2, '0')}`;
+/** A total of time in words: "2 h 29 min", "45 min" (update 6, D7.6: "2:29" read as minutes and seconds) */
+export const hoursMinutes = (s: number) => { const m = Math.floor(s / 60), h = Math.floor(m / 60); return h ? `${h} h ${String(m % 60).padStart(2, '0')} min` : `${m} min`; };
 
 export interface TypeTotal { type: FeedType; label: string; seconds: number; sessions: number }
 const TYPE_ORDER: [FeedType, string][] = [['run', 'Run'], ['strength', 'Strength'], ['hyrox', 'HYROX'], ['cross', 'Other sport']];

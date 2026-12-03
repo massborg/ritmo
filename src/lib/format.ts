@@ -159,3 +159,6 @@ export function localise(text: string, u: Units): string {
     .replace(/(\d+:\d\d)\/km/g, (_, a) => `${fmt(toMi(sec(a)))}/mi`)
     .replace(/(\d+(?:\.\d+)?) ?km\b/g, (_, n) => { const m = Number(n) / 1.609344; return `${m.toFixed(m >= 20 ? 0 : 1)} mi`; });
 }
+
+/** "Ryan" from "Ryan Example": how the Coach greets (update 6, D7.6) */
+export const firstName = (name: string | undefined): string => (name ?? '').trim().split(/\s+/)[0] ?? '';

@@ -127,6 +127,32 @@ export function weekRoles(s: Pick<Resolved, 'available' | 'daysPerWeek' | 'longD
 
 // ---------------------------------------------------------------------------
 // Splitting weekly volume across sessions
+/** Easy runs of different lengths (also shown in the "typical week" on Goals, update 6): shorter the day after a
+ *  hard day or the long run, longer otherwise, keeping the week's total and every run under `eMax`. Returns a
+ *  multiplier of the even easy distance for each easy day (0 = Monday). */
+export function easyWeights(roles: readonly string[], easyKm: number, eMax: number): Map<number, number> {
+  const easyIdx = [...Array(7).keys()].filter((d) => roles[d] === 'easy');
+  const afterHard = (d: number) => ['q1', 'q2', 'long'].includes(roles[(d + 6) % 7]);
+  const easyWeight = new Map<number, number>();
+  const short = easyIdx.filter(afterHard), long = easyIdx.filter((d) => !afterHard(d));
+  let a = 0.2;
+  if (short.length && long.length) {
+    const up = (wa: number) => 1 + (wa * short.length) / long.length;
+    while (a > 0 && easyKm * up(a) > eMax) a -= 0.05;
+    a = Math.max(0, a);
+    // Every easy run already at its longest (update 6, D7.6): the day after hard work is still 10% shorter, and the
+    // week ends a little under its target, which is better than a hard day followed by the longest easy run
+    const atCap = a < 0.05;
+    short.forEach((d) => easyWeight.set(d, atCap ? 0.9 : 1 - a));
+    long.forEach((d) => easyWeight.set(d, atCap ? 1 : up(a)));
+  } else if (easyIdx.length >= 2) {
+    // no hard days to lean on: alternate a little shorter and longer
+    const sp = easyKm * 1.15 > eMax ? 0 : 0.15;
+    easyIdx.forEach((d, i) => easyWeight.set(d, easyIdx.length % 2 && i === easyIdx.length - 1 ? 1 : i % 2 ? 1 + sp : 1 - sp));
+  }
+  return easyWeight;
+}
+
 export interface Caps { longKm: number; qualityKm: number; easyKm: number }
 
 export function sessionCaps(r: Resolved, paces: TrainingPaces): Caps {
@@ -628,25 +654,8 @@ function generateOne(input: GenInput): GenResult {
 
     // Easy runs of different lengths: shorter the day after a hard day or the long run, longer otherwise,
     // keeping the week's total and every run within its length cap.
-    const easyIdx = [...Array(7).keys()].filter((d) => roles[d] === 'easy');
-    const afterHard = (d: number) => ['q1', 'q2', 'long'].includes(roles[(d + 6) % 7]);
     const eMax = Math.min(caps.easyKm, 0.35 * vol);
-    const easyWeight = new Map<number, number>();
-    {
-      const short = easyIdx.filter(afterHard), long = easyIdx.filter((d) => !afterHard(d));
-      let a = 0.2;
-      if (short.length && long.length) {
-        const up = (wa: number) => 1 + (wa * short.length) / long.length;
-        while (a > 0 && split.easyKm * up(a) > eMax) a -= 0.05;
-        a = Math.max(0, a);
-        short.forEach((d) => easyWeight.set(d, 1 - a));
-        long.forEach((d) => easyWeight.set(d, up(a)));
-      } else if (easyIdx.length >= 2) {
-        // no hard days to lean on: alternate a little shorter and longer
-        const sp = split.easyKm * 1.15 > eMax ? 0 : 0.15;
-        easyIdx.forEach((d, i) => easyWeight.set(d, easyIdx.length % 2 && i === easyIdx.length - 1 ? 1 : i % 2 ? 1 + sp : 1 - sp));
-      }
-    }
+    const easyWeight = easyWeights(roles, split.easyKm, eMax);
 
     for (let d = 0; d < 7; d++) {
       const dateD = addDays(ws, d);

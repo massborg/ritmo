@@ -7,7 +7,7 @@ import { Chips, Stepper } from '../components/inputs';
 import { StatusLine } from '../components/ui';
 import { DAY_NAMES, DAY_SHORT, daysBetween, distanceLabel, shortDate, parseYmd, startOfWeek, ymd } from '../lib/format';
 import type { Injury, TrainingSettings } from '../lib/types';
-import { checkVolumeFit, resolveSettings, sessionCaps, splitWeek, weekRoles } from '../training/generator';
+import { easyWeights, checkVolumeFit, resolveSettings, sessionCaps, splitWeek, weekRoles } from '../training/generator';
 import { forStats } from '../data/quality';
 import { WeekChooser, describeWeek } from '../components/WeekChooser';
 import { applyWeekChoice } from '../training/week-choice';
@@ -59,7 +59,9 @@ export default function Goals() {
     const { roles } = applyWeekChoice(autoRoles, resolved.week);
     const caps = sessionCaps(resolved, paces);
     const split = splitWeek(resolved.peakKm, roles.filter((x) => x === 'q1' || x === 'q2').length, roles.filter((x) => x === 'easy').length, roles.includes('long'), caps);
-    return { autoRoles, roles, split };
+    // Easy days differ as they do in the plan: shorter after a quality session or the long run (update 6, D7.6)
+    const weights = easyWeights(roles, split.easyKm, Math.min(caps.easyKm, 0.35 * resolved.peakKm));
+    return { autoRoles, roles, split, easyKm: (i: number) => split.easyKm * (weights.get(i) ?? 1) };
   }, [paces, fit?.fits, resolved]);
 
   const save = (andRebuild: boolean) => {
@@ -195,7 +197,7 @@ export default function Goals() {
           {fit.fits && preview ? (
             <>
               <ul className="week-preview">{preview.roles.map((r, i) => (
-                <li key={i} className={r === 'rest' ? 'muted' : ''}><span className="label">{DAY_SHORT[i]}</span><span>{roleName[r]}</span><span className="stat">{r === 'long' ? `${toU(preview.split.longKm)}` : r === 'q1' || r === 'q2' ? `${toU(preview.split.qKm)}` : r === 'easy' ? `${toU(preview.split.easyKm)}` : ''}</span></li>
+                <li key={i} className={r === 'rest' ? 'muted' : ''}><span className="label">{DAY_SHORT[i]}</span><span>{roleName[r]}</span><span className="stat">{r === 'long' ? `${toU(preview.split.longKm)}` : r === 'q1' || r === 'q2' ? `${toU(preview.split.qKm)}` : r === 'easy' ? `${toU(preview.easyKm(i))}` : ''}</span></li>
               ))}</ul>
               <p className="caption">At {toU(resolved.peakKm)} {U} a week. Distances in {U}; quality sessions include warm-up and cool-down.{classic ? ' Threshold and intervals as shown in build weeks; base weeks start with easier running.' : ''}</p>
               {fit.easyHeavy && <StatusLine kind="info">Easy runs are a little long.{fit.recommendedDays && fit.recommendedDays > resolved.daysPerWeek ? ` A ${fit.recommendedDays}th day would spread the volume better.` : ''}</StatusLine>}

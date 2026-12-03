@@ -160,3 +160,54 @@ describe('free workouts do not move the strength plan (D7.4)', () => {
     expect(movesStrengthPlan(undefined)).toBe(false);
   });
 });
+
+describe('data sources and small fixes (D7.5, D7.6)', () => {
+  const copy = (id: string, source: string, extra: Partial<Activity> = {}): Activity => ({ id, source, sourceIds: { [source]: id }, startTime: '2026-12-01T07:00:00.000Z', name: 'Run', sport: 'run', distanceM: 10000, durationS: 2700, movingS: 2700, detailScore: 1, importedAt: '', ...extra } as unknown as Activity);
+  it('Garmin comes first, and the copy that stays takes the laps and heart rate only the other has', async () => {
+    const { merge: mergeActivities } = await import('../data/integration');
+    const health = copy('h', 'health_connect', { detailScore: 3, avgHr: 150, startTime: '2026-12-01T07:01:30.000Z', distanceM: 10150 });
+    const garmin = copy('g', 'garmin', { detailScore: 2, laps: [{ index: 0, startS: 0, durationS: 1350, distanceM: 5000 }, { index: 1, startS: 1350, durationS: 1350, distanceM: 5000 }] as never });
+    const out = mergeActivities([health], [garmin]).activities;
+    expect(out).toHaveLength(1);
+    expect(out[0]).toMatchObject({ source: 'garmin', avgHr: 150 });
+    expect(out[0].laps).toHaveLength(2);
+    // ...and the other way round: Garmin already there stays, and gains nothing it has
+    const back = mergeActivities([garmin], [health]).activities;
+    expect(back[0]).toMatchObject({ source: 'garmin', avgHr: 150 });
+  });
+  it('nothing moves from a Strava copy into a run from another source', async () => {
+    const { fillGaps } = await import('../data/integration');
+    const strava = copy('s', 'strava', { avgHr: 150 });
+    expect(fillGaps(copy('u', 'upload'), strava).avgHr).toBeUndefined();
+    expect(fillGaps(strava, copy('u', 'upload', { avgCadence: 180 })).avgCadence).toBe(180);
+  });
+  it('the 5K estimate is the race it is based on: 15:53, not 15:55', async () => {
+    const { predictRace, predictTime } = await import('./fitness');
+    // GPS read the race as 4.99 km, so the fitness number is a touch low
+    const race = runOf('race', '2026-11-08T09:00:00.000Z', [[4.99, 191]], { isRace: true });
+    const vdot = vdotFromPerformance(race.distanceM, race.movingS);
+    expect(Math.round(predictTime(vdot, 5000))).toBeGreaterThan(953);
+    expect(predictRace(vdot, 5000, [race], new Date('2026-12-02T12:00:00Z')).timeS).toBe(953);
+    // Another distance keeps the model
+    expect(predictRace(vdot, 10000, [race], new Date('2026-12-02T12:00:00Z')).timeS).toBe(predictTime(vdot, 10000));
+  });
+  it('the Coach greets by first name', async () => {
+    const { firstName } = await import('../lib/format');
+    expect(firstName('Ryan Example')).toBe('Ryan');
+    expect(firstName('  Ryan  ')).toBe('Ryan');
+    expect(firstName(undefined)).toBe('');
+  });
+  it('the typical week has easy days of different lengths, shorter after quality and the long run', async () => {
+    const { easyWeights } = await import('./generator');
+    const roles = ['q1', 'easy', 'easy', 'q2', 'easy', 'long', 'easy'];
+    const w = easyWeights(roles, 12, 20);
+    // Tue, Fri and Sun follow hard days; Wed does not
+    expect(w.get(1)).toBeLessThan(1);
+    expect(w.get(2)).toBeGreaterThan(1);
+    expect([1, 2, 4, 6].reduce((t, d) => t + 12 * w.get(d)!, 0)).toBeCloseTo(48, 5);
+    // Every easy run already at its cap (17 km each): still not all the same
+    const capped = easyWeights(roles, 17, 17);
+    expect(17 * capped.get(1)!).toBeCloseTo(15.3, 5);
+    expect(17 * capped.get(2)!).toBe(17);
+  });
+});
