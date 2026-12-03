@@ -72,7 +72,7 @@ const check = (ok, name) => { console.log(`${ok ? 'PASS' : 'FAIL'}  ${name}`); o
 
   // Ritmo: tap on, off, rapid toggling, double-tap on the route
   await page.goto(`${APP}/hub`); await page.waitForTimeout(1200);
-  await page.getByRole('radio', { name: 'Your runs' }).or(page.getByRole('button', { name: 'Your runs' })).first().click(); await page.waitForTimeout(800);
+  await page.getByRole('group', { name: 'Show posts from' }).getByRole('button', { name: 'You', exact: true }).click(); await page.waitForTimeout(800);
   check(await page.getByText('No Fuego yet').isVisible(), 'own post with none: "No Fuego yet"');
   // No reacting to your own run: no button, and double-tapping its route does nothing
   const ownCard = page.locator('article.hub-post').first();
