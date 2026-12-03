@@ -13,7 +13,7 @@ import { Sheet, Stepper } from '../components/inputs';
 import { ExerciseDemo } from '../components/ExerciseDemo';
 import { worksLabel } from '../components/figure';
 import { ExerciseLibrary, NumInput, liveWorkoutKey, stashedWorkout, OwnNote, type FreeWorkout } from '../components/StrengthBits';
-import { exById, noteInUnit, resolveStrength, type Exercise, type Routine } from '../training/strength';
+import { exById, freeView, noteInUnit, resolveStrength, type Exercise, type Routine } from '../training/strength';
 import { LOAD_LABEL, asTemplateExercises, defaultLoadType, doubleProgression, exerciseSummary, freeName, fromUnit, groupsOf, nextSessionName, lastLine, lastSets, sessionSummary, showLoad, showVolume, toUnit, type Band, type LoadType, type WeightUnit } from '../training/strength-load';
 import { useStrengthAt } from '../components/StrengthSession';
 import { clockOf, restAfter, secondsLeft, timerDone, tone } from '../training/timers';
@@ -53,7 +53,8 @@ function StrengthPlayer() {
     return [stash, act].find((w) => w && (!sid || w.sid === sid)) ?? stash ?? act;
   });
   const sp = free ? undefined : session?.strengthPlan ?? (id === 'free' ? { routine: (params.get('routine') as Routine) || 'A', intensity: 'moderate' as const, why: '' } : undefined);
-  const prefs = data.profile.strength;
+  // A free or saved workout starts from its own last time and target; the plan's session from the plan's
+  const prefs = free && data.profile.strength ? freeView(data.profile.strength) : data.profile.strength;
   const unit: WeightUnit = prefs?.units ?? 'kg';
   const log = data.profile.log;
   const at = useStrengthAt(session?.date ?? ymd(new Date()));

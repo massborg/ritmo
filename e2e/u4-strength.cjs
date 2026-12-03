@@ -161,7 +161,7 @@ const check = (ok, name) => { console.log(`${ok ? 'PASS' : 'FAIL'}  ${name}`); o
   const band = entry?.strength.exercises.find((x) => /row/i.test(x.name));
   check(band?.sets[0].loadType === 'band' && band.sets[0].band === 'heavy' && band.sets[0].load === undefined, 'a band set stores the band, not a weight');
   check(profile().strength.templates.find((t) => t.name === 'Leg day').lastUsedAt, 'the saved workout remembers when it was last used');
-  check(/\+1 rep: 13 reps at 18 kg/.test(profile().strength.progress['goblet-squat'].target.note), `double progression: reps first (${profile().strength.progress['goblet-squat'].target?.note})`);
+  check(/\+1 rep: 13 reps at 18 kg/.test(profile().strength.freeProgress['goblet-squat'].target.note), `double progression: reps first (${profile().strength.freeProgress['goblet-squat'].target?.note})`);
 
   // ---- Next time: last time, and the suggested increase
   await page.goto(`${APP}/strength`); await page.waitForTimeout(1500);
@@ -175,7 +175,7 @@ const check = (ok, name) => { console.log(`${ok ? 'PASS' : 'FAIL'}  ${name}`); o
   await page.getByRole('button', { name: 'Finish workout' }).click();
   await page.getByRole('button', { name: '6', exact: true }).click();
   if (await page.locator('#sp-took').count() && await page.locator('#sp-took').inputValue() === '') { await page.locator('#sp-took').fill('30'); await page.locator('#sp-took').blur(); } await page.getByRole('button', { name: 'Save workout' }).click(); await page.waitForTimeout(3000);
-  const t2 = profile().strength.progress['goblet-squat'].target;
+  const t2 = profile().strength.freeProgress['goblet-squat'].target;
   check(t2.load === 20.5 && t2.reps === 10 && /Add load: 20\.5 kg for 10 reps/.test(t2.note), `at the top of the range the load goes up and reps drop back (${t2.note})`);
 
   // ---- The strength plan's Last session, and the history chart

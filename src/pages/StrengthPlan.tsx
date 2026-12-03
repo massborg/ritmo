@@ -33,7 +33,9 @@ export default function StrengthPlan() {
   // The newest session that has exercises (a hand-logged class has none, and nothing to tap)
   // The last session of the plan: free workouts are in History, they do not move the plan (update 6, D7.4)
   const planLogs = logs.filter((e) => movesStrengthPlan(e.strength));
-  const last = planLogs.find((e) => e.strength!.exercises.length > 0) ?? planLogs[0];
+  // With no plan session done yet, the newest workout is shown instead, with its own next targets
+  const last = planLogs.find((e) => e.strength!.exercises.length > 0) ?? planLogs[0] ?? logs.find((e) => e.strength!.exercises.length > 0);
+  const lastProgress = last && !movesStrengthPlan(last.strength) ? prefs.freeProgress : prefs.progress;
   // A long wait for the next session is explained (update 4): a race or taper, or how the week is laid out
   const gapWhy = (() => {
     if (!next) return undefined;
@@ -92,7 +94,7 @@ export default function StrengthPlan() {
             ) : null; })()}
             <ul className="list">
               {last.strength!.exercises.map((x) => {
-                const pr = prefs.progress?.[x.id];
+                const pr = lastProgress?.[x.id];
                 const ex = exById.get(x.id);
                 const nx = ex && pr ? targetFor({ id: x.id, sets: x.planned ?? x.sets.length, reps: ex.reps, seconds: ex.seconds }, pr, week, unit).note : undefined;
                 return (

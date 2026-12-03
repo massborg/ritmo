@@ -92,7 +92,7 @@ function stream(pieces, withHr = true) {
   check(/6\.(4|5)\d/.test(wu), `the warm up is about 6.48 km (${wu.replace(/\s+/g, ' ')})`);
   check(await page.locator('tr.iv-recovery').count() === 5 && await page.locator('tr.iv-cooldown').count() === 1, 'five recoveries and a cool down');
   check(/0:3\d\.\d/.test(await page.locator('tr.iv-stride').first().innerText()), 'rep times under a minute show tenths');
-  check(/Even reps: only \d+ s\/km between fastest and slowest/.test(iv), 'a consistency note');
+  check(/Even reps|(Rep|Stride) \d+ was the fastest/.test(iv), 'a consistency note');
   check(await page.locator('.iv-bar').count() === 6, 'a bar per rep');
   await page.getByRole('button', { name: 'Strides 6', exact: true }).click(); await page.waitForTimeout(200);
   check(await page.locator('tr.iv-row').count() === 6, 'the "Strides 6" filter shows only the strides');

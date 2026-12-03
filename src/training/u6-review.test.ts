@@ -159,6 +159,16 @@ describe('free workouts do not move the strength plan (D7.4)', () => {
     expect(movesStrengthPlan({ source: 'manual' })).toBe(false);
     expect(movesStrengthPlan(undefined)).toBe(false);
   });
+  it('a free workout starts from its own last time and target, or the plan\'s when that is newer', async () => {
+    const { freeView } = await import('./strength');
+    const plan = { reps: 8, load: 20, next: 'up' as const, at: '2026-11-20T10:00:00Z', target: { reps: 9, load: 20, note: '' } };
+    const free = { reps: 12, load: 10, next: 'up' as const, at: '2026-11-25T10:00:00Z', target: { reps: 13, load: 10, note: '' } };
+    const v = freeView({ progress: { squat: plan, lunge: plan }, last: { squat: { reps: 8, load: 20 }, lunge: { reps: 8, load: 20 } }, freeProgress: { squat: free, lunge: { ...free, at: '2026-11-01T10:00:00Z' } }, freeLast: { squat: { reps: 12, load: 10 }, lunge: { reps: 12, load: 10 } } });
+    expect(v.progress?.squat.target?.reps).toBe(13);
+    expect(v.last?.squat.load).toBe(10);
+    expect(v.progress?.lunge.target?.reps).toBe(9);
+    expect(v.last?.lunge.load).toBe(20);
+  });
 });
 
 describe('data sources and small fixes (D7.5, D7.6)', () => {

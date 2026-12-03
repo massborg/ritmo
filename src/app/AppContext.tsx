@@ -1268,17 +1268,17 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const saveStrength = (e: { date: string; minutes: number; rpe?: number; strength: StrengthLog }): string => {
     const id = uid();
     setData((d) => {
-      const last = { ...(d.profile.strength?.last ?? {}) };
-      const progress = { ...(d.profile.strength?.progress ?? {}) };
+      // Only the plan's own sessions move the plan (update 6, D7.4). A free workout or a saved workout of the same
+      // exercises keeps its own "last time" and next target, used the next time one is started, and the plan's stay
+      const planned = movesStrengthPlan(e.strength);
+      const last = { ...((planned ? d.profile.strength?.last : d.profile.strength?.freeLast) ?? {}) };
+      const progress = { ...((planned ? d.profile.strength?.progress : d.profile.strength?.freeProgress) ?? {}) };
       const at = new Date().toISOString();
       const unit = d.profile.strength?.units ?? 'kg';
-      // Only the plan's own sessions move the plan (update 6, D7.4): a free workout or a saved workout of the same
-      // exercises is kept in the history, but "last time", the next target and the progression stay as they were
-      const planned = movesStrengthPlan(e.strength);
-      for (const x of planned ? e.strength.exercises : []) {
+      for (const x of e.strength.exercises) {
         // A session logged for an earlier day than the newest one of this exercise is history only: "last time" and
         // the next target stay those of the newest session
-        if (newerLogged(d.profile.log, x.id, e.date)) continue;
+        if (newerLogged((d.profile.log ?? []).filter((l) => movesStrengthPlan(l.strength) === planned), x.id, e.date)) continue;
         const s0 = x.sets[x.sets.length - 1];
         if (s0) last[x.id] = { reps: s0.reps, load: s0.load, seconds: s0.seconds };
         // Session to session: double progression (update 4, task 4b). All sets at effort 7 or less: more reps up to
@@ -1290,7 +1290,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
         } else if (s0 && x.planned) progress[x.id] = { reps: s0.reps, load: s0.load, seconds: s0.seconds, next: nextAfter(x.sets, x.planned, e.rpe), at };
       }
       const templates = e.strength.templateId ? (d.profile.strength?.templates ?? []).map((t) => (t.id === e.strength.templateId ? { ...t, lastUsedAt: at } : t)) : d.profile.strength?.templates;
-      return { ...d, profile: { ...d.profile, strength: { ...d.profile.strength, last, progress, templates }, log: [...(d.profile.log ?? []), { id, date: e.date, kind: 'strength', minutes: e.minutes, rpe: e.rpe, at: new Date().toISOString(), strength: e.strength }] } };
+      return { ...d, profile: { ...d.profile, strength: { ...d.profile.strength, ...(planned ? { last, progress } : { freeLast: last, freeProgress: progress }), templates }, log: [...(d.profile.log ?? []), { id, date: e.date, kind: 'strength', minutes: e.minutes, rpe: e.rpe, at: new Date().toISOString(), strength: e.strength }] } };
     });
     return id;
   };

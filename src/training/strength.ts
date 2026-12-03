@@ -178,7 +178,15 @@ export interface StrengthPlan {
   extra?: string[];
 }
 export interface StrengthItem { id: string; sets: number; reps?: number; seconds?: number; /** How this block is harder when there is no harder version of the exercise: "+ reps", "+ reps and a set" */ harder?: string }
-export interface StrengthPrefs { equipment?: Equipment; /** Weights are stored in kg and shown in this unit */ units?: 'kg' | 'lb'; swaps?: Record<string, string>; never?: string[]; last?: Record<string, { reps?: number; load?: number; seconds?: number }>; /** What each exercise's last session means for the next (update 3, §9) */ progress?: Record<string, ExProgress> }
+/** What a free or saved workout starts from: its own last time and target, or the plan's when that is newer */
+export function freeView<T extends StrengthPrefs>(p: T): T {
+  const progress = { ...(p.progress ?? {}) };
+  for (const [id, f] of Object.entries(p.freeProgress ?? {})) if (!progress[id] || (f.at ?? '') >= (progress[id].at ?? '')) progress[id] = f;
+  const last = { ...(p.last ?? {}) };
+  for (const [id, f] of Object.entries(p.freeLast ?? {})) if (!p.progress?.[id] || progress[id] === p.freeProgress?.[id] || !p.last?.[id]) last[id] = f;
+  return { ...p, progress, last };
+}
+export interface StrengthPrefs { equipment?: Equipment; /** Weights are stored in kg and shown in this unit */ units?: 'kg' | 'lb'; swaps?: Record<string, string>; never?: string[]; last?: Record<string, { reps?: number; load?: number; seconds?: number }>; /** What each exercise's last session means for the next (update 3, §9) */ progress?: Record<string, ExProgress>; /** The same two for free and saved workouts (update 6, D7.4): they remember their own last time and next target without moving the plan */ freeLast?: Record<string, { reps?: number; load?: number; seconds?: number }>; freeProgress?: Record<string, ExProgress> }
 
 /** Sets and reps for the intensity: heavy as planned, moderate one set fewer, light two sets and lighter */
 const dose = (e: Exercise, k: Intensity): StrengthItem => ({ id: e.id, sets: k === 'heavy' ? e.sets : k === 'moderate' ? Math.max(2, e.sets - 1) : 2, ...(e.reps ? { reps: k === 'light' ? Math.max(6, Math.round(e.reps * 0.8)) : e.reps } : {}), ...(e.seconds ? { seconds: k === 'light' ? Math.round(e.seconds * 0.75) : e.seconds } : {}) });

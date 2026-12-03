@@ -82,7 +82,7 @@ const check = (ok, name) => { console.log(`${ok ? 'PASS' : 'FAIL'}  ${name}`); o
   const logged = (prof().log ?? []).filter((e) => e.kind === 'strength').at(-1);
   check(c && c.id.startsWith('custom:') && c.group === 'hamstrings' && c.sets === 3 && c.amount === 6 && c.loadType === 'added', 'the exercise is stored with the athlete (custom:<id>)');
   check(logged && logged.strength.exercises[0].id === c.id && logged.strength.exercises[0].sets.length === 3 && logged.strength.exercises[0].sets[0].load === 10, 'the session is logged under that id with 3 sets at 10 kg');
-  check(prof().strength.progress?.[c.id]?.target?.reps === 7, 'progression works as for any exercise (next: 7 reps)');
+  check(prof().strength.freeProgress?.[c.id]?.target?.reps === 7, 'progression works as for any exercise (next: 7 reps)');
 
   // ---- Next time: last time and the target
   await page.goto(`${APP}/strength`); await page.waitForTimeout(2500);

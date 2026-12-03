@@ -57,7 +57,7 @@ const ymd = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0
   check(await page.locator('[aria-label="Kind of training"] .chip[aria-pressed="true"]').innerText() === 'All', 'with other training logged it opens on All');
   let text = await main();
   check(/Time trained/i.test(text) && /Sessions/i.test(text) && /Running/i.test(text), 'All: time trained, sessions and running distance');
-  check(/Time by type/i.test(text) && /Run \d+:\d\d/.test(text) && /Strength 0:32 · 1/.test(text) && /HYROX 0:38 · 1/.test(text) && /Other sport 0:45 · 1/.test(text), 'a time-by-type bar counts the strength session, the HYROX simulation and the bike');
+  check(/Time by type/i.test(text) && /Run (\d+ h )?\d+ min/.test(text) && /Strength 32 min · 1/.test(text) && /HYROX 38 min · 1/.test(text) && /Other sport 45 min · 1/.test(text), 'a time-by-type bar counts the strength session, the HYROX simulation and the bike');
   const titles = (await page.locator('.feed-title').allInnerTexts()).join('|');
   check(/Bike/.test(titles) && /Strength session 1/.test(titles) && /HYROX half simulation/.test(titles), 'the list mixes runs with the bike, the strength session and the HYROX simulation');
   check(await noOverflow(), 'no sideways scroll at 390 px (All)');
@@ -66,7 +66,7 @@ const ymd = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0
   // ---- Strength
   await page.getByRole('button', { name: 'Strength', exact: true }).click(); await page.waitForTimeout(300);
   text = await main();
-  check(/Sessions\s*1/i.test(text) && /0:32/.test(text) && /432 kg/.test(text), 'Strength: 1 session, 0:32, volume 432 kg');
+  check(/Sessions\s*1/i.test(text) && /32 min/.test(text) && /432 kg/.test(text), 'Strength: 1 session, 0:32, volume 432 kg');
   check(/Strength records/i.test(text) && /Goblet squat\s*18 kg × 12/.test(text) && /Plank\s*1:30/.test(text), 'records: best set per exercise and the longest hold');
   check(/Muscles worked/i.test(text) && /Quads 2 sets/.test(text) && /Sessions per week/i.test(text), 'muscles worked and sessions per week');
   check(await noOverflow(), 'no sideways scroll at 390 px (Strength)');
