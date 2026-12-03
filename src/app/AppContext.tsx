@@ -3,7 +3,7 @@ import type { Session } from '@supabase/supabase-js';
 import type { Activity, CoachMessage, Lap, LogEntry, StrengthLog, StreamPoint, Plan, PlanAdjust, PlannedSession, Profile, Race, SessionFeedback, SessionType, SourceKind } from '../lib/types';
 import { combineRuns, forStats, withDistance } from '../data/quality';
 import { inWeatherWindow, requestWeather } from '../data/weather';
-import { addDays, daysBetween, pace as fmtPace, parseYmd, startOfWeek, uid, ymd, runDay } from '../lib/format';
+import { duration, addDays, daysBetween, pace as fmtPace, parseYmd, startOfWeek, uid, ymd, runDay } from '../lib/format';
 import {
   type AppData, clearCoachInCloud, clearLegacy, clearUserCache, deleteAccount, deleteOtherPlans, deleteRaceInCloud, deleteRunExtrasInCloud, deleteRunsInCloud, emptyData, friendlyError,
   actPrint, type CachedData, deriveMissing, loadLegacy, loadUserCache, markPulled, newPushState, pullFromCloud, pushActivities, pushToCloud, saveUserCache,
@@ -22,6 +22,8 @@ import { disconnectGarmin, finishGarminConnect, garminConnected, pullGarminInbox
 import { disconnectStrava, finishStravaConnect, isStravaRun, pullStravaInbox, requestStravaSync, startStravaConnect, stravaConnected } from '../data/strava';
 import { estimateFitness, type FitnessEstimate, hrSetup, likelyRace, type HrSetup, hrZones, trainingPaces, type TrainingPaces, hrCheck, type HrCheck } from '../training/fitness';
 import { type LoadDay, loadSeries, type Readiness } from '../training/load';
+import { raceRunFor, raceResultS } from '../training/insights';
+import { mainRace, raceWordOf } from '../training/multi-race';
 import { hiddenWork, hiddenLabel, type HiddenWork } from '../training/hidden-work';
 import { asReadiness, readinessScore, type ReadinessScore } from '../training/readiness';
 import { analyse, type Analysis, classify, type Zones, TYPE_LABEL, SESSION_SHORT } from '../training/analysis';
@@ -144,6 +146,8 @@ interface Ctx extends Derived {
   updateProfile: (p: Partial<Profile>) => void;
   saveRace: (r: Race) => void;
   deleteRace: (id: string) => void;
+  saveRaces: (list: Race[], remove?: string[]) => void;
+  previewRaces: (list: Race[], remove?: string[]) => { changed: number; lines: string[]; problem?: string } | undefined;
   logFeedback: (f: SessionFeedback) => void;
   buildMyPlan: () => string | undefined;
   rebuildMyPlan: (o?: { from?: 'tomorrow'; why?: string }) => { ok: true } | { ok: false; message: string };
@@ -666,10 +670,15 @@ export function AppProvider({ children }: { children: ReactNode }) {
     if (shown && Math.abs(shown.easy[0] - now.easy[0]) < 2 && Math.abs(shown.easy[1] - now.easy[1]) < 2 && Math.abs(shown.threshold[0] - now.threshold[0]) < 2) return;
     const U = data.profile.units;
     const range = (r: [number, number]) => `${fmtPace(r[0], U, false)}–${fmtPace(r[1], U)}`;
+    // After a race (update 6, D5): the result is why the paces moved, so say it: "Paces updated from your 10K (33:05)."
+    const t = ymd(new Date());
+    const raced = data.races.filter((r) => r.date <= t && daysBetween(parseYmd(r.date), parseYmd(t)) <= 7).sort((a, b) => b.date.localeCompare(a.date))
+      .map((r) => ({ r, run: raceRunFor(r, forStats(data.activities)) })).find((x) => x.run);
+    const fromRace = raced ? `Paces updated from your ${raceWordOf(raced.r)} (${duration(raceResultS(raced.run!))}).` : undefined;
     setData((d) => {
       if (!d.plan) return d;
       const change = shown ? [{ id: `paces:${now.easy.join('-')}:${now.threshold.join('-')}`, at: now.at, reason: 'paces' as const,
-        summary: `Your paces were updated because your fitness estimate changed (now based on ${f.basedOn}). Easy ${range(shown.easy)} → ${range(now.easy)}; threshold ${range(shown.threshold)} → ${range(now.threshold)}.` }] : [];
+        summary: `${fromRace ?? `Your paces were updated because your fitness estimate changed (now based on ${f.basedOn}).`} Easy ${range(shown.easy)} → ${range(now.easy)}; threshold ${range(shown.threshold)} → ${range(now.threshold)}.` }] : [];
       return { ...d, plan: { ...d.plan, pacesShown: now, changes: [...d.plan.changes, ...change.filter((c) => !d.plan!.changes.some((x) => x.id === c.id))] } };
     });
   }, [derived.paces?.easy[0], derived.paces?.easy[1], derived.paces?.threshold[0], data.plan?.id]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -979,6 +988,35 @@ export function AppProvider({ children }: { children: ReactNode }) {
     if (d.plan?.raceId === r.id && prev && prev.date !== r.date) plan = rebuild({ ...d, races }, r, `${r.name} moved from ${prev.date} to ${r.date}, so the plan was rebuilt around the new date.`);
     return { ...d, races, plan };
   });
+  /** Several races saved at once (update 6, D5), and the plan rebuilt around the main one with the others laid over
+   *  it. `remove`: races taken out in the same step. */
+  const saveRaces = (list: Race[], remove: string[] = []) => {
+    setData((d) => {
+      const ids = new Set(list.map((r) => r.id)), gone = new Set(remove);
+      const races = [...d.races.filter((r) => !ids.has(r.id) && !gone.has(r.id)), ...list];
+      const main = mainRace(races, ymd(new Date()));
+      const names = list.map((r) => r.name).join(', ');
+      const plan = d.plan || main ? rebuild({ ...d, races }, main, list.length ? `Races updated (${names}).` : 'Races updated.') : d.plan;
+      return { ...d, races, plan };
+    });
+    if (dataRef.current.mode === 'real') for (const id of remove) deleteRaceInCloud(id).catch((e) => setSyncError(`The race was removed here but not from your account. ${friendlyError(e)}`));
+  };
+  /** What saving these races would do to the plan, without saving: how many coming sessions change, the entry for
+   *  each race, and the reason when the plan cannot be built */
+  const previewRaces = (list: Race[], remove: string[] = []): { changed: number; lines: string[]; problem?: string } | undefined => {
+    const d = dataRef.current;
+    const ids = new Set(list.map((r) => r.id)), gone = new Set(remove);
+    const races = [...d.races.filter((r) => !ids.has(r.id) && !gone.has(r.id)), ...list];
+    const t = ymd(new Date());
+    const r = makePlan({ ...d, races }, mainRace(races, t));
+    if (r.problem) return { changed: 0, lines: [], problem: r.problem.message };
+    if (!r.plan) return undefined;
+    const key = (x: PlannedSession) => `${x.type}|${Math.round(x.distanceM / 500)}|${x.title}`;
+    const now = new Map((d.plan?.sessions ?? []).filter((x) => x.date >= t).map((x) => [x.date, key(x)]));
+    const next = r.plan.sessions.filter((x) => x.date >= t);
+    const changed = next.filter((x) => now.get(x.date) !== key(x)).length + [...now.keys()].filter((k) => !next.some((x) => x.date === k)).length;
+    return { changed, lines: r.plan.changes.filter((c) => c.reason === 'race' && c.id.startsWith('race:')).slice(-races.length).map((c) => c.summary) };
+  };
   const deleteRace = (id: string) => {
     setData((d) => ({ ...d, races: d.races.filter((r) => r.id !== id) }));
     if (dataRef.current.mode === 'real') deleteRaceInCloud(id).catch((e) => setSyncError(`The race was removed here but not from your account. ${friendlyError(e)}`));
@@ -1672,7 +1710,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     ...derived, authReady, session, recovering, ready, loadError, data, syncError, legacyOffer, importState, coachBusy,
     retryLoad: () => setReloadKey((k) => k + 1), acceptLegacy, dismissLegacy,
     injuryCheckIn, healInjury, reopenInjury, markSegment,
-    loadSample, startFresh, finishSetup, importFiles, logManualRun, updateProfile, saveRace, deleteRace, logFeedback, buildMyPlan, rebuildMyPlan, restorePreviousPlan, markRebuildSeen, moveSession, setRaceFlag, setPbFlag, mergeRuns, setRunHidden, deleteRun, undoableDelete, undoDelete, restoreRun, setRunShoe, answerGear, renameRun, fixRunDistance, resolveGap, editSession, resetSession, updateLog, saveStrength, setStrengthPrefs, saveHyrox, setHyroxPrefs, saveTemplate, scheduleTemplate, moveScheduled, saveCustomExercise, archiveCustomExercise, deleteTemplate, duplicateTemplate, starTemplate, editStrength, fixRunTime, hasFlag, linkRunToSession, skipSession, saveRecordedRun, addBodyCheckin, updateBody, handleMissed, swap, applyCoachProposal, setAdjust, addLog, removeLog, logSaved, undoLog, dismissLogSaved,
+    loadSample, startFresh, finishSetup, importFiles, logManualRun, updateProfile, saveRace, deleteRace, saveRaces, previewRaces, logFeedback, buildMyPlan, rebuildMyPlan, restorePreviousPlan, markRebuildSeen, moveSession, setRaceFlag, setPbFlag, mergeRuns, setRunHidden, deleteRun, undoableDelete, undoDelete, restoreRun, setRunShoe, answerGear, renameRun, fixRunDistance, resolveGap, editSession, resetSession, updateLog, saveStrength, setStrengthPrefs, saveHyrox, setHyroxPrefs, saveTemplate, scheduleTemplate, moveScheduled, saveCustomExercise, archiveCustomExercise, deleteTemplate, duplicateTemplate, starTemplate, editStrength, fixRunTime, hasFlag, linkRunToSession, skipSession, saveRecordedRun, addBodyCheckin, updateBody, handleMissed, swap, applyCoachProposal, setAdjust, addLog, removeLog, logSaved, undoLog, dismissLogSaved,
     reportIllness, clearIllness, analysisFor, sendCoach, clearCoach, exportData, deleteEverything, disconnectSource, connectHealth, syncHealthNow, healthSyncing, connectGarmin, completeGarminConnect, syncGarminNow, garminSyncing, connectStrava, completeStravaConnect, syncStravaNow, stravaSyncing,
     signOut, finishRecovery: () => setRecovering(false), avatarSrc, saveAvatar, deleteAvatar, planProblem, applyPlanOption, dismissPlanProblem: () => setPlanProblem(undefined),
   };

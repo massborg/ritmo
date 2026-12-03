@@ -91,6 +91,20 @@ export function raceChecks(all: Race[], today: string): RaceWarning[] {
   return out;
 }
 
+/** What is fine about the races, said under the form next to the warnings: "a good tune-up, Ritmo will taper 3 days" */
+export function raceNotes(all: Race[], today: string): string[] {
+  const a = mainRace(all, today);
+  if (!a) return [];
+  const warned = new Set(raceChecks(all, today).flatMap((w) => w.raceIds));
+  return all.filter((r) => r.id !== a.id && r.date >= today && r.date < a.date && !warned.has(r.id)).sort((x, y) => x.date.localeCompare(y.date)).map((r) => {
+    const weeks = Math.round(daysBetween(parseYmd(r.date), parseYmd(a.date)) / 7), as = treatedAs(r, a), size = raceSize(r);
+    const name = r.name || `The ${raceWordOf(r)}`;
+    return as === 'B' ? `${name} is ${weeks} week${weeks === 1 ? '' : 's'} before ${a.name || 'your main race'}: a good tune-up. Ritmo will taper ${MINI_TAPER[size]} days for it.`
+      : as === 'long' ? `${name} is run as a long run ${weeks} week${weeks === 1 ? '' : 's'} before ${a.name || 'your main race'}.`
+        : `${name} replaces that week's quality session: no taper.`;
+  });
+}
+
 /** One line for the race's card on the season page: what it does to the plan */
 export function raceEffect(r: Race, a: Race | undefined): string {
   if (a && r.id === a.id) return 'Your main race. The plan is built backwards from this day: build, peak, then the taper.';
@@ -154,7 +168,7 @@ export function applyRaces(o: { sessions: PlannedSession[]; weeks?: PlanWeek[]; 
   const { sessions, weeks, aRace, paces } = o;
   const changes: RaceChange[] = [];
   const at = (date: string) => sessions.findIndex((x) => x.date === date);
-  const tag = (r: Race, as: 'B' | 'C', what: NonNullable<PlannedSession['forRace']>['what']) => ({ id: r.id, name: r.name, priority: as, what });
+  const tag = (r: Race, as: 'B' | 'C', what: NonNullable<PlannedSession['forRace']>['what'], was?: string) => ({ id: r.id, name: r.name, priority: as, what, ...(was ? { was } : {}) });
   const others = o.others.filter((r) => !aRace || r.date < aRace.date).sort((a, b) => a.date.localeCompare(b.date));
   const dayName = (d: string) => parseYmd(d).toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long' });
 
@@ -169,7 +183,7 @@ export function applyRaces(o: { sessions: PlannedSession[]; weeks?: PlanWeek[]; 
       if (!x || x.type === 'rest' || x.type === 'race' || x.forRace?.what === 'race') return false;
       if (!HARD.includes(x.type) && what !== 'recovery') return false;
       const km = HARD.includes(x.type) ? Math.max(3, Math.min(cap, (x.distanceM / 1000) * share)) : Math.max(3, Math.min(cap, x.distanceM / 1000));
-      keep(j, { ...o.easy(x.date, r1(km), x.phase, why), forRace: tag(r, as === 'long' ? 'B' : as === 'A' ? 'B' : as, what) });
+      keep(j, { ...o.easy(x.date, r1(km), x.phase, why), forRace: tag(r, as === 'long' ? 'B' : as === 'A' ? 'B' : as, what, HARD.includes(x.type) ? x.title : undefined) });
       return true;
     };
     const wkStart = ymd(startOfWeek(parseYmd(r.date)));
@@ -208,7 +222,7 @@ export function applyRaces(o: { sessions: PlannedSession[]; weeks?: PlanWeek[]; 
     // the mini taper, and that week's long run, become easy
     const before = sessions.map((x, j) => ({ x, j })).filter(({ x, j }) => j < i && i - j <= 7 && x.date >= o.today);
     const sharp = before.filter(({ x, j }) => QUALITY.includes(x.type) && i - j >= 3).sort((a, b) => b.j - a.j)[0];
-    if (sharp) keep(sharp.j, sharpener(sessions[sharp.j], r, paces));
+    if (sharp) { const was = sessions[sharp.j].title; const sh = sharpener(sessions[sharp.j], r, paces); keep(sharp.j, { ...sh, forRace: { ...sh.forRace!, was } }); }
     for (const { x, j } of before) {
       if (sharp && j === sharp.j) continue;
       if (i - j <= taper) easy(j, i - j === 1 ? `Easy the day before ${r.name}.` : `Mini taper for ${r.name}: ${taper} easy days before.`, 'taper', i - j === 1 ? 0.5 : 0.7, i - j === 1 ? 6 : 10);

@@ -396,7 +396,7 @@ export interface PlannedSession {
   movedFrom?: string;
   /** Changed, or added, for a B or C race (update 6, D5): which race, and what this session is for it. Shown as
    *  "Changed" on Training. */
-  forRace?: { id: string; name: string; priority: 'B' | 'C'; what: 'race' | 'taper' | 'sharpener' | 'recovery' | 'easy' };
+  forRace?: { id: string; name: string; priority: 'B' | 'C'; what: 'race' | 'taper' | 'sharpener' | 'recovery' | 'easy'; /** The session it replaced: "Threshold: 4 x 8 min" */ was?: string };
   /** A second, easy run the same day (doubles) */
   second?: { distanceM: number; durationS: number; title: string; detail: string };
   /** The runner changed this session (update 3, §8): when, and what the plan had, for "Reset to plan" */
