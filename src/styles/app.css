@@ -1492,3 +1492,24 @@ div.hx-row { cursor: default; }
 .saved-banner { display: flex; align-items: center; justify-content: space-between; gap: var(--s3); padding: 10px 14px; border-radius: var(--r-card); background: color-mix(in srgb, var(--success, #2f7d4f) 16%, var(--surface-raised)); color: var(--ink); border: 1px solid color-mix(in srgb, var(--success, #2f7d4f) 40%, transparent); }
 .saved-banner svg { color: var(--success, #2f7d4f); flex: none; }
 .saved-banner-btn { background: none; border: 0; font: 600 14px/20px var(--font-body); color: var(--ink); text-decoration: underline; min-height: 44px; padding: 0 6px; cursor: pointer; }
+
+/* Several races (update 6, D5) */
+.status-chip.race-chip { background: var(--accent); color: var(--on-accent); }
+.race-changed { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.season { position: relative; height: 64px; margin: 0 14px; }
+.season::before { content: ''; position: absolute; left: -14px; right: -14px; top: 17px; height: 3px; border-radius: 2px; background: var(--border); }
+.season-mark { position: absolute; top: 0; transform: translateX(-50%); display: flex; flex-direction: column; align-items: center; gap: 4px; text-decoration: none; color: var(--ink); min-width: 44px; }
+.season-dot { width: 28px; height: 28px; margin-top: 4px; border-radius: 50%; display: grid; place-items: center; font: 700 13px/1 var(--font-body); background: var(--surface-sunken); border: 2px solid var(--ink-soft, var(--border)); color: var(--ink); }
+.season-mark.pB .season-dot { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
+.season-mark.pA .season-dot { width: 36px; height: 36px; margin-top: 0; background: var(--brand); border-color: var(--brand); color: var(--on-brand, #fff); font-size: 15px; }
+.season-mark .caption { white-space: nowrap; }
+.season-today { position: absolute; top: 8px; width: 2px; height: 20px; background: var(--ink); transform: translateX(-50%); }
+.race-card { display: flex; flex-direction: column; gap: var(--s2, 8px); text-decoration: none; color: inherit; }
+.race-card > .row-between { display: flex; justify-content: space-between; align-items: center; }
+.race-card.pA { border: 2px solid var(--brand); }
+.race-kind { align-self: flex-start; text-transform: uppercase; letter-spacing: 0.04em; font: 700 12px/18px var(--font-body); padding: 2px 10px; border-radius: 999px; background: var(--surface-sunken); color: var(--ink); }
+.race-kind.pA { background: color-mix(in srgb, var(--brand) 16%, var(--surface-raised)); color: var(--brand-ink, var(--brand)); }
+.race-kind.pB { background: var(--accent); color: var(--on-accent); }
+.race-row.open { border: 2px solid var(--brand); }
+.race-check { border: 1px dashed var(--accent-mark, var(--accent)); background: color-mix(in srgb, var(--accent) 14%, var(--surface-raised)); border-radius: var(--r-card, 16px); padding: var(--s3); }
+.race-check.ok { border-style: solid; border-color: color-mix(in srgb, var(--success) 40%, var(--border)); background: color-mix(in srgb, var(--success) 10%, var(--surface-raised)); }

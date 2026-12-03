@@ -119,7 +119,7 @@ export default function Goals() {
         <div className="stack-sm">
           <span className="label">Target races</span>
           {data.races.length ? <ul className="bullets">{data.races.map((r) => <li key={r.id}>{r.name}, {distanceLabel(r.distanceM)}, {shortDate(parseYmd(r.date))} ({r.priority})</li>)}</ul> : <p className="caption">No races yet.</p>}
-          <button className="btn btn-small" style={{ alignSelf: 'flex-start' }} onClick={() => nav('/race/new')}><Plus size={18} strokeWidth={2} aria-hidden="true" />Add a race</button>
+          <div className="row wrap"><button className="btn btn-small" onClick={() => nav('/races/add')}><Plus size={18} strokeWidth={2} aria-hidden="true" />Add races</button>{data.races.length > 0 && <Link to="/races" className="btn btn-small btn-ghost">Your races</Link>}</div>
         </div>
       </section>
 

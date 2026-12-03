@@ -32,6 +32,8 @@ const ProfileStrengthPage = lazyPage(() => import('./pages/ProfileStrength'));
 const StrengthPlanPage = lazyPage(() => import('./pages/StrengthPlan'));
 const CarePlanPage = lazyPage(() => import('./pages/CarePlan'));
 const RacePage = lazyPage(() => import('./pages/Race'));
+const RacesPage = lazyPage(() => import('./pages/Races'));
+const AddRacesPage = lazyPage(() => import('./pages/Races').then((m) => ({ default: m.AddRaces })));
 const RaceDay = lazyPage(() => import('./pages/RaceDay'));
 const Setup = lazyPage(() => import('./pages/Setup'));
 const Story = lazyPage(() => import('./pages/Story'));
@@ -309,6 +311,8 @@ function Shell() {
               <Route path="/strength-plan" element={<StrengthPlanPage />} />
               <Route path="/care" element={<CarePlanPage />} />
               <Route path="/activity/:id" element={<ActivityPage />} />
+              <Route path="/races" element={<RacesPage />} />
+              <Route path="/races/add" element={<AddRacesPage />} />
               <Route path="/race/:id" element={<RacePage />} />
               <Route path="/race/:id/day" element={<RaceDay />} />
               <Route path="/you" element={<Progress />} />

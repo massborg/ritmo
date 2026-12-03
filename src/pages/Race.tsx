@@ -152,7 +152,8 @@ export default function RacePage() {
       )}
 
       <div className="row wrap">
-        <button className="btn" onClick={() => setEditing(true)}>Edit race</button>
+        <Link to={`/races/add?edit=${race.id}`} className="btn">Edit race</Link>
+        <Link to="/races" className="btn">Your races</Link>
         <button className="btn btn-danger" onClick={() => { if (confirm(`Delete ${race.name}?`)) { deleteRace(race.id); nav('/'); } }}><Trash2 size={18} strokeWidth={2} aria-hidden="true" />Delete race</button>
       </div>
     </div>

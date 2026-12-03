@@ -253,7 +253,8 @@ export async function pullFromCloud(cache?: CachedData): Promise<CloudSnapshot> 
       activities: a.activities.filter((x) => !x.deletedAt),
       removed: a.activities.filter((x) => x.deletedAt),
       activitiesSyncedAt: a.syncedAt,
-      races: (r.data ?? []).map((x) => x.data as Race),
+      // Races saved before priorities existed are main races (update 6, D5)
+      races: (r.data ?? []).map((x) => ({ ...(x.data as Race), priority: (x.data as Race).priority ?? 'A' })),
       plan: (pl.data?.[0]?.data as Plan) ?? undefined,
       feedback: (f.data ?? []).map((x) => x.data as SessionFeedback),
     },
