@@ -63,3 +63,17 @@ export function sessionsPerWeek(dates: string[], to: Date, weeks = 4): { start: 
   const key = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
   return Array.from({ length: weeks }, (_, i) => { const s = new Date(monday.getFullYear(), monday.getMonth(), monday.getDate() - 7 * (weeks - 1 - i)), e = new Date(s.getFullYear(), s.getMonth(), s.getDate() + 6); return { start: key(s), n: dates.filter((d) => d >= key(s) && d <= key(e)).length }; });
 }
+
+/** The week in a few words (update 6, D3): "6 runs · 51.1 km · 2 strength · 1 bike". Runs carry their distance; other
+ *  sports are named one by one, most sessions first. */
+export function weekBreakdown(items: FeedItem[], runDistance: (m: number) => string): string {
+  const n = (t: FeedType) => items.filter((x) => x.type === t);
+  const runs = n('run'), parts: string[] = [];
+  if (runs.length) parts.push(`${runs.length} run${runs.length === 1 ? '' : 's'}`, runDistance(runs.reduce((a, x) => a + (x.distanceM ?? 0), 0)));
+  if (n('strength').length) parts.push(`${n('strength').length} strength`);
+  if (n('hyrox').length) parts.push(`${n('hyrox').length} HYROX`);
+  const sports = new Map<string, number>();
+  for (const x of n('cross')) sports.set(x.title, (sports.get(x.title) ?? 0) + 1);
+  for (const [sport, k] of [...sports].sort((a, b) => b[1] - a[1])) parts.push(`${k} ${sport.toLowerCase()}`);
+  return parts.join(' · ');
+}

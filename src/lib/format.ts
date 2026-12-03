@@ -27,6 +27,12 @@ export function durationWords(s: number): string {
   return m ? `${h} h ${m} min` : `${h} h`;
 }
 
+/** A length of time in words, never like a clock: "20 min", "1 h 05 min" (update 6, D4) */
+export function minutesText(s: number): string {
+  const m = Math.max(0, Math.round(s / 60));
+  return m < 60 ? `${m} min` : `${Math.floor(m / 60)} h ${String(m % 60).padStart(2, '0')} min`;
+}
+
 /** pace in seconds per km -> "4:35/km" or per mile */
 export function pace(sPerKm: number, u: Units, withUnit = true): string {
   if (!isFinite(sPerKm) || sPerKm <= 0) return '–';

@@ -50,7 +50,7 @@ const check = (ok, name) => { console.log(`${ok ? 'PASS' : 'FAIL'}  ${name}`); o
   await page.screenshot({ path: path.join(OUT, '01-builder.png'), fullPage: true });
   await page.getByRole('button', { name: 'Save as a workout' }).click();
   await page.locator('#sf-name').fill('Timed');
-  await page.getByRole('button', { name: 'Save workout' }).click(); await page.waitForTimeout(2800);
+  if (await page.locator('#sp-took').count() && await page.locator('#sp-took').inputValue() === '') { await page.locator('#sp-took').fill('30'); await page.locator('#sp-took').blur(); } await page.getByRole('button', { name: 'Save workout' }).click(); await page.waitForTimeout(2800);
   const t = prof().strength.templates[0];
   check(t.restBetweenSetsS === 45 && t.restBetweenExercisesS === 120 && t.exercises[0].restS === 30 && t.exercises[1].seconds === 4, 'the rests and the work time are saved with the workout');
 

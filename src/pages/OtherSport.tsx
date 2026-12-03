@@ -78,7 +78,7 @@ export default function OtherSport() {
     const s = elapsedS(live, Date.now());
     const id = addLog({ kind: 'cross', date: ymd(new Date(live.startedAt)), sport: live.sport, minutes: Math.max(1, Math.round(s / 60)), durationS: s, distanceM: live.distanceM > 20 ? live.distanceM : undefined, rpe, startedAt: new Date(live.startedAt).toISOString(), recorded: true });
     setLive(undefined); setFinishing(false);
-    nav(`/log/${id}`, { replace: true });
+    nav(`/log/${id}?saved=1`, { replace: true });
   };
   const saveLog = () => { addLog({ kind: 'cross', date, sport, minutes, rpe, text: text.trim() || undefined }); nav('/history'); };
 

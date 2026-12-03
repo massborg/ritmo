@@ -9,7 +9,7 @@ import { Link, useNavigate, useParams, useSearchParams, useLocation } from 'reac
 import { Check, ChevronRight, Circle, Plus, Timer } from 'lucide-react';
 import { useApp } from '../app/AppContext';
 import { AppHeader } from '../components/app';
-import { Sheet } from '../components/inputs';
+import { Sheet, Stepper } from '../components/inputs';
 import { ExerciseDemo } from '../components/ExerciseDemo';
 import { worksLabel } from '../components/figure';
 import { ExerciseLibrary, NumInput, liveWorkoutKey, stashedWorkout, OwnNote, type FreeWorkout } from '../components/StrengthBits';
@@ -18,7 +18,7 @@ import { LOAD_LABEL, asTemplateExercises, defaultLoadType, doubleProgression, ex
 import { useStrengthAt } from '../components/StrengthSession';
 import { clockOf, restAfter, secondsLeft, timerDone, tone } from '../training/timers';
 import { asLog, clearActive, currentActive, doneSets as doneSetsOf, loggedOf, minutesOf, saveActive, type ActiveWorkout } from '../training/active-workout';
-import { duration, ymd } from '../lib/format';
+import { duration, minutesText, ymd } from '../lib/format';
 
 interface SetRow { reps?: number; load?: number; seconds?: number; effort?: number; done: boolean }
 interface Item { id: string; ex: Exercise; sets: number; reps?: number; seconds?: number; load?: number; note?: string; restS?: number; restAfterS?: number }
@@ -113,6 +113,8 @@ function StrengthPlayer() {
   // Another workout is still in progress with sets done: it is never replaced without asking
   const [other, setOther] = useState(() => { const a = currentActive(uid, data.profile.strength?.active); return a && a.key !== keepKey && doneSetsOf(a) > 0 ? a : undefined; });
   const [finished, setFinished] = useState(false);
+  const [finishedS, setFinishedS] = useState<number>();
+  const [typedMin, setTypedMin] = useState<number>();
   const [rpe, setRpe] = useState<number>();
   const [picker, setPicker] = useState<'swap' | 'add'>();
   const [notesOpen, setNotesOpen] = useState(false);
@@ -172,6 +174,7 @@ function StrengthPlayer() {
     </div>
   );
   const totalSets = sets.reduce((a, s) => a + s.length, 0);
+  const finishNow = () => { setFinishedS(Math.round((Date.now() - startedAt) / 1000)); setFinished(true); };
   const doneSets = sets.reduce((a, s) => a + s.filter((x) => x.done).length, 0);
   const cur = items[idx], curSets = sets[idx] ?? [], curMeta = meta[idx] ?? { loadType: 'bodyweight' as LoadType };
   const nowSet = curSets.findIndex((x) => !x.done);
@@ -192,7 +195,7 @@ function StrengthPlayer() {
     // After an exercise's last set: on to the next one that still has sets to do (those after it first, then any
     // skipped earlier). The workout only ends by itself when nothing is left anywhere.
     const open = lastOfEx ? [...items.keys()].filter((i) => i !== idx && sets[i]?.some((x) => !x.done)) : [];
-    if (lastOfEx && !open.length) { setFinished(true); endRest(); return; }
+    if (lastOfEx && !open.length) { finishNow(); endRest(); return; }
     if (lastOfEx) setIdx(open.find((i) => i > idx) ?? open[0]);
     // The rest starts by itself: between sets, or the longer one before the next exercise
     startRest(restAfter({ lastOfExercise: lastOfEx, item: cur, workout: restTouched ? {} : { restBetweenSetsS: free?.restBetweenSetsS, restBetweenExercisesS: free?.restBetweenExercisesS }, usual: restLen }));
@@ -205,21 +208,27 @@ function StrengthPlayer() {
     else { setItems((a) => [...a, it]); setSets((a) => [...a, rows]); setMeta((a) => [...a, metaFor(it, rows)]); }
     setPicker(undefined);
   };
+  // Frozen when the workout is finished, so the time does not keep growing on the summary
+  const quick = (finishedS ?? elapsed) < 300 && doneSets >= 2;
+  const tookMin = typedMin ?? (quick ? undefined : Math.max(1, Math.round((finishedS ?? elapsed) / 60)));
   const logged = items.map((x, i) => ({ id: x.id, name: x.ex.name, planned: sets[i].length, sets: sets[i].filter((y) => y.done).map((y) => asLog(y, meta[i], x.ex)) })).filter((x) => x.sets.length);
   const save = () => {
     setStrengthPrefs({ rest: restLen });
     drop();
-    saveStrength({ date: ymd(new Date(startedAt)), minutes: Math.max(1, Math.round(elapsed / 60)), rpe, strength: { title: workout.title, source: free ? 'free' : 'ritmo', sessionId: session?.id, templateId: free?.templateId, exercises: logged, notes: notes.trim() || undefined } });
+    saveStrength({ date: ymd(new Date(startedAt)), minutes: tookMin ?? 1, rpe, strength: { title: workout.title, source: free ? 'free' : 'ritmo', sessionId: session?.id, templateId: free?.templateId, exercises: logged, notes: notes.trim() || undefined } });
     nav(session ? `/session/${session.id}` : '/');
   };
 
   if (finished) {
     const sum = sessionSummary(logged);
+    // The time comes from when the workout was started, and can be corrected (update 6, D4). Sets ticked off in a
+    // rush at the end (the workout was done away from the phone) say nothing about how long it took, so it is asked.
+    const askTime = quick && typedMin === undefined;
     return (
       <div className="stack-lg strength-summary">
         <AppHeader title="Workout done" large={false} />
         <section className="card row wrap" style={{ gap: 'var(--s5)' }} aria-label="Summary">
-          <div><p className="caption">Time</p><p className="stat-xl" style={{ fontSize: 36 }}>{duration(elapsed)}</p></div>
+          <div><p className="caption">Time</p><p className="stat-xl" style={{ fontSize: 36 }}>{tookMin ? minutesText(tookMin * 60) : '–'}</p></div>
           <div><p className="caption">Exercises</p><p className="stat" style={{ fontSize: 28 }}>{logged.length}</p></div>
           <div><p className="caption">Sets</p><p className="stat" style={{ fontSize: 28 }}>{doneSets}</p></div>
           {restTakenMs >= 1000 && <div><p className="caption">Rest taken</p><p className="stat" style={{ fontSize: 28 }}>{clockOf(Math.round(restTakenMs / 1000))}</p></div>}
@@ -231,6 +240,10 @@ function StrengthPlayer() {
             {sum.best && <p className="caption">Best set: {sum.best.name}, {showLoad(sum.best.load, unit)} × {sum.best.reps}. Estimated 1-rep max {showLoad(sum.best.e1rm, unit)}.</p>}
           </section>
         )}
+        <section className="card stack-sm" aria-label="How long it took">
+          <Stepper id="sp-took" label={quick ? 'How long did it take? Minutes' : 'Time, minutes'} value={tookMin} onChange={setTypedMin} min={1} max={600} step={5} unit="min" />
+          <p className="caption">{quick ? 'The sets were ticked off within a few minutes, so the timer cannot tell how long the workout was.' : 'Timed from when you started the workout. Change it if that is not right.'}</p>
+        </section>
         <fieldset className="stack-sm" style={{ border: 0, padding: 0, margin: 0 }}>
           <legend className="label">How did it feel? Effort 1 to 10</legend>
           <div className="row wrap" style={{ gap: 6 }}>{Array.from({ length: 10 }, (_, i) => i + 1).map((n) => <button key={n} type="button" className="chip" aria-pressed={rpe === n} onClick={() => setRpe(n)}>{n}</button>)}</div>
@@ -243,7 +256,7 @@ function StrengthPlayer() {
             </>}
           </section>
         )}
-        <button className="btn btn-primary" onClick={save}>Save workout</button>
+        {askTime ? <p className="caption" role="status">Add how long it took to save the workout.</p> : <button className="btn btn-primary" onClick={save}>Save workout</button>}
         <p className="caption">It counts toward your streak and sessions done, and as light load in readiness. It never counts as running distance.</p>
       </div>
     );
@@ -369,7 +382,7 @@ function StrengthPlayer() {
           <div className="stack-sm">
             <p className="caption">It keeps running. Come back any time from Activity or Training. Nothing is lost if you close the app.</p>
             <button type="button" className="btn btn-primary btn-block" onClick={() => nav('/record')}>Keep it running and leave</button>
-            <button type="button" className="btn btn-block" disabled={!doneSets} onClick={() => { setLeaving(false); setFinished(true); endRest(); }}>Finish and save</button>
+            <button type="button" className="btn btn-block" disabled={!doneSets} onClick={() => { setLeaving(false); finishNow(); endRest(); }}>Finish and save</button>
             <button type="button" className="btn btn-ghost btn-danger btn-block" onClick={() => { if (window.confirm('Discard this workout? The sets you did will not be saved.')) { drop(); nav('/record'); } }}>Discard</button>
           </div>
         </Sheet>
@@ -384,7 +397,7 @@ function StrengthPlayer() {
           })}</ul>
         </section>
       )}
-      <button className="btn btn-ghost" onClick={() => setFinished(true)}>Finish workout</button>
+      <button className="btn btn-ghost" onClick={finishNow}>Finish workout</button>
       {picker && (
         <Sheet open onClose={() => setPicker(undefined)} title={picker === 'swap' ? `Swap ${cur.ex.name}` : 'Add exercise'}>
           <ExerciseLibrary onPick={pick} picked={items.map((x) => x.id)} group={picker === 'swap' ? groupsOf(cur.ex)[0] : undefined} verb={picker === 'swap' ? 'Use' : 'Add'} />

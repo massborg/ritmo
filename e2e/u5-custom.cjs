@@ -77,7 +77,7 @@ const check = (ok, name) => { console.log(`${ok ? 'PASS' : 'FAIL'}  ${name}`); o
   await page.screenshot({ path: path.join(OUT, '03-recorder.png'), fullPage: true });
   if (!/Workout done/.test(await page.locator('main').innerText())) await page.getByRole('button', { name: 'Finish workout' }).click();
   await page.getByRole('button', { name: '6', exact: true }).click();
-  await page.getByRole('button', { name: 'Save workout' }).click(); await page.waitForTimeout(3000);
+  if (await page.locator('#sp-took').count() && await page.locator('#sp-took').inputValue() === '') { await page.locator('#sp-took').fill('30'); await page.locator('#sp-took').blur(); } await page.getByRole('button', { name: 'Save workout' }).click(); await page.waitForTimeout(3000);
   const c = (prof().strength.customExercises ?? [])[0];
   const logged = (prof().log ?? []).filter((e) => e.kind === 'strength').at(-1);
   check(c && c.id.startsWith('custom:') && c.group === 'hamstrings' && c.sets === 3 && c.amount === 6 && c.loadType === 'added', 'the exercise is stored with the athlete (custom:<id>)');

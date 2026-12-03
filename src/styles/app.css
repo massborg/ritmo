@@ -976,12 +976,15 @@ p a, .caption a, .consent a, li > span a { padding-block: 14px; padding-inline: 
 /* ---------- Hub (Stage 8): Feed, Challenges, Clubs ---------- */
 .icon-btn-round { width: 44px; height: 44px; border-radius: 50%; background: var(--surface-raised); border: 1px solid var(--hairline); }
 .hub-filter { gap: 8px; }
-.hub-week { display: flex; align-items: flex-end; justify-content: space-between; gap: var(--s4); text-decoration: none; color: var(--ink); }
-.hub-week-bars { display: grid; grid-template-columns: repeat(7, 14px); gap: 6px; height: 52px; flex: none; }
+.hub-week { display: flex; flex-direction: column; gap: var(--s3); text-decoration: none; color: var(--ink); }
+.hub-week .stat { font-size: 17px; overflow-wrap: anywhere; }
+.hub-week-bars { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 6px; height: 56px; flex: none; }
 .hub-week-day { display: flex; flex-direction: column; align-items: center; justify-content: flex-end; gap: 4px; height: 100%; }
-.hub-week-bar { width: 10px; border-radius: 5px; background: var(--ink-muted); min-height: 4px; max-height: 34px; }
+.hub-week-bar { width: 100%; max-width: 28px; border-radius: 5px; background: var(--ink-muted); min-height: 4px; max-height: 34px; display: flex; flex-direction: column-reverse; overflow: hidden; }
+.hub-week-bar > span { display: block; min-height: 2px; }
+.hub-week-letter.today { color: var(--brand); font-weight: 700; }
 .hub-week-bar.empty { height: 4px; background: var(--hairline); }
-.hub-week-bar.today { background: var(--brand); }
+.hub-week-bar.today { outline: 2px solid color-mix(in srgb, var(--brand) 45%, transparent); outline-offset: 1px; }
 .hub-week-day { position: relative; }
 .hub-week-letter { font: 500 10px/12px var(--font-mono); color: var(--ink-muted); }
 .hub-week-bars .hub-week-day > .hub-week-bar { flex: none; }
@@ -1484,3 +1487,8 @@ div.hx-row { cursor: default; }
 .week-bar > span:first-child { width: 100%; background: var(--brand); border-radius: 6px 6px 2px 2px; }
 .muscle-chip { background: var(--surface-sunken); border-radius: var(--r-pill); padding: 3px 10px; font: 600 12px/18px var(--font-body); }
 .muscle-chip.top { background: #ffe3d6; color: #8a2a06; }
+
+/* ---- Update 6, D1: a session that has just been saved says so at the top of its page ---- */
+.saved-banner { display: flex; align-items: center; justify-content: space-between; gap: var(--s3); padding: 10px 14px; border-radius: var(--r-card); background: color-mix(in srgb, var(--success, #2f7d4f) 16%, var(--surface-raised)); color: var(--ink); border: 1px solid color-mix(in srgb, var(--success, #2f7d4f) 40%, transparent); }
+.saved-banner svg { color: var(--success, #2f7d4f); flex: none; }
+.saved-banner-btn { background: none; border: 0; font: 600 14px/20px var(--font-body); color: var(--ink); text-decoration: underline; min-height: 44px; padding: 0 6px; cursor: pointer; }

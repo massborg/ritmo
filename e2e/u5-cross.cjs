@@ -103,7 +103,7 @@ const check = (ok, name) => { console.log(`${ok ? 'PASS' : 'FAIL'}  ${name}`); o
   const rec = log().find((e) => e.sport === 'Elliptical');
   check(rec && rec.recorded && rec.rpe === 6 && rec.durationS >= 4 && rec.durationS <= 12 && rec.minutes === 1, `saved as recorded cross-training with its time and effort (${rec && rec.durationS} s)`);
   check(/Recorded in Ritmo/.test(await main()), 'its page says it was recorded in Ritmo');
-  await page.getByRole('button', { name: 'Delete' }).click(); await page.waitForTimeout(2800);
+  await page.getByRole('button', { name: 'Delete' }).click(); await page.getByRole('dialog').getByRole('button', { name: 'Delete' }).click(); await page.waitForTimeout(2800);
   check(!log().some((e) => e.sport === 'Elliptical'), 'and it can be deleted');
 
   // ---- A cycling file is imported as cross-training

@@ -247,6 +247,10 @@ export interface HubPrefs {
   shareIds?: string[];
   /** Post strength sessions automatically (update 3, §6; on by default, to followers) */
   autoPostStrength?: boolean;
+  /** HYROX sessions (update 6, D2): its own choice; follows the strength choice until set */
+  autoPostHyrox?: boolean;
+  /** Other sports: bike, swim, walk and so on (update 6, D2). On by default. */
+  autoPostOther?: boolean;
 }
 
 export interface TrainingSettings {
@@ -284,6 +288,8 @@ export interface LogEntry {
   /** Another sport recorded live or imported from a watch (update 5, U1): exact time, distance when there is one,
    *  average heart rate, when it started, and where it came from. `importId` stops the same file being added twice. */
   durationS?: number; distanceM?: number; avgHr?: number; startedAt?: string; recorded?: boolean; importId?: string;
+  /** The Hub post made for another sport (update 6, D2). Strength and HYROX keep theirs inside their own record. */
+  postId?: string;
   /** Strength (update 3, §5): what was done, recorded in Ritmo or logged by hand */
   strength?: StrengthLog;
   /** A HYROX simulation, station practice or race (update 4, task 5) */

@@ -10,7 +10,9 @@ import { useApp } from '../app/AppContext';
 import { AppHeader, ZONE_OF } from '../components/app';
 import { Sheet } from '../components/inputs';
 import { Empty, Segmented, StatusLine } from '../components/ui';
-import { dist, duration, pace as fmtPace } from '../lib/format';
+import { dist, duration, minutesText, pace as fmtPace } from '../lib/format';
+import { activityFeed } from '../training/feed';
+import { totalsByType, weekBreakdown } from '../training/you-sports';
 import { fitView, mapsOn, TILE } from '../lib/maptiles';
 import * as hub from '../data/hub';
 import * as clubs from '../data/clubs';
@@ -106,7 +108,7 @@ function OptIn({ existing, onDone }: { existing?: HubProfile; onDone: (p: HubPro
       <h2 className="title">Share your runs on the Hub?</h2>
       <p>The Hub is where runners share runs, give each other a Fuego and run together in clubs. It is off until you turn it on.</p>
       <ul className="bullets">
-        <li>Your runs are posted automatically, to your followers. Runs from Strava never are: Strava's rules keep them private to you.</li>
+        <li>Your runs, strength sessions and other sports are posted automatically, to your followers. You can turn each kind off. Nothing from Strava is ever posted: Strava's rules keep it private to you.</li>
         <li>You can turn automatic posting off, change who sees your posts, or hide any run, at any time.</li>
         <li>Routes leave out the first and last 200 m (up to 500 m if you prefer), so your start and finish are not shown.</li>
         <li>Other runners see the name below. Never your email, date of birth, health check, pain or how runs felt.</li>
@@ -183,21 +185,23 @@ function AutoPostNotice() {
 function FeedTab({ follows, onSocial }: { follows: hub.Follow[]; onSocial: () => void }) {
   const { session } = useApp();
   const uid = session!.user.id;
-  const [tab, setTab] = useState<Tab>('following');
+  // A link can open your own posts ("On the Hub" on a saved session)
+  const [params] = useSearchParams();
+  const [tab, setTab] = useState<Tab>(params.get('feed') === 'you' ? 'mine' : 'following');
   const following = useMemo(() => follows.filter((f) => f.follower_id === uid && f.status === 'accepted').map((f) => f.followee_id), [follows, uid]);
   const feed = useFeed(() => hub.feed(uid, tab, following), [tab, following.join()]);
   const [sheet, setSheet] = useState<{ kind: 'comments' | 'givers'; post: Post }>();
   return (
     <div className="stack">
-      <div className="row wrap hub-filter" role="group" aria-label="Show runs from">
-        {([['following', 'Following'], ['everyone', 'Everyone'], ['mine', 'Your runs']] as [Tab, string][]).map(([v, l]) => <button key={v} type="button" className="chip" aria-pressed={tab === v} onClick={() => setTab(v)}>{l}</button>)}
+      <div className="row wrap hub-filter" role="group" aria-label="Show posts from">
+        {([['following', 'Following'], ['everyone', 'Everyone'], ['mine', 'You']] as [Tab, string][]).map(([v, l]) => <button key={v} type="button" className="chip" aria-pressed={tab === v} onClick={() => setTab(v)}>{l}</button>)}
       </div>
       <AutoPostNotice />
       <YourWeek />
       <FirstTimeTip />
       {feed.err && <StatusLine kind="danger">{feed.err}</StatusLine>}
       {feed.loading && !feed.posts.length && <p className="muted" role="status">Loading runs…</p>}
-      {!feed.loading && !feed.posts.length && <Empty title={tab === 'mine' ? 'You have not posted a run yet' : 'Nothing here yet'}>{tab === 'mine' ? 'New runs appear here once posted. You can also open any run and choose "Post to Hub".' : tab === 'following' ? 'Find runners to follow with the search button.' : 'Public runs appear here.'}</Empty>}
+      {!feed.loading && !feed.posts.length && <Empty title={tab === 'mine' ? 'You have not posted anything yet' : 'Nothing here yet'}>{tab === 'mine' ? 'New runs, strength sessions and other sports appear here once posted. You can also open any of them and choose "Post to Hub".' : tab === 'following' ? 'Find runners to follow with the search button.' : 'Public runs appear here.'}</Empty>}
       <PostList feed={feed} onComments={(p) => setSheet({ kind: 'comments', post: p })} onGivers={(p) => setSheet({ kind: 'givers', post: p })} />
       {sheet?.kind === 'comments' && <CommentsSheet post={sheet.post} people={feed.people} onClose={() => { setSheet(undefined); void feed.reload(); }} />}
       {sheet?.kind === 'givers' && <GiversSheet post={sheet.post} follows={follows} onClose={() => { setSheet(undefined); onSocial(); }} />}
@@ -221,27 +225,40 @@ export function PostList({ feed, onComments, onGivers }: { feed: ReturnType<type
   );
 }
 
-/** This week's distance, runs and time, with a bar per day (today in orange). Every source counts: only you see it. */
+/** This week in every kind of training (update 6, D3): time and sessions, what they were, the time by type, and a
+ *  bar per day stacked by type. Every source counts: only you see it. */
+const WEEK_COLOR: Record<string, string> = { run: 'var(--brand)', strength: 'var(--accent)', hyrox: 'var(--graphite)', cross: '#7fa98a' };
 function YourWeek() {
   const { data } = useApp();
   const U = data.profile.units;
   const now = new Date();
   const mon = new Date(now.getFullYear(), now.getMonth(), now.getDate() - ((now.getDay() + 6) % 7));
   const days = Array.from({ length: 7 }, (_, i) => localDay(new Date(mon.getFullYear(), mon.getMonth(), mon.getDate() + i)));
-  const runs = data.activities.filter((a) => days.includes(localDay(new Date(a.startTime))));
-  const per = days.map((d) => runs.filter((a) => localDay(new Date(a.startTime)) === d).reduce((s, a) => s + a.distanceM, 0));
-  const max = Math.max(...per, 1);
-  const total = runs.reduce((s, a) => s + a.distanceM, 0), time = runs.reduce((s, a) => s + a.movingS, 0);
+  const items = useMemo(() => activityFeed(data.activities.filter((a) => !a.deletedAt), data.profile).filter((x) => days.includes(x.date)), [data.activities, data.profile, days.join()]); // eslint-disable-line react-hooks/exhaustive-deps
+  const types = totalsByType(items), total = types.reduce((a, x) => a + x.seconds, 0);
+  const per = days.map((d) => types.map((t) => ({ type: t.type, s: items.filter((x) => x.date === d && x.type === t.type).reduce((a, x) => a + x.durationS, 0) })).filter((x) => x.s > 0));
+  const max = Math.max(...per.map((p) => p.reduce((a, x) => a + x.s, 0)), 1);
   const today = localDay(now);
+  const line = weekBreakdown(items, (m) => dist(m, U));
+  const head = `${minutesText(total)} trained · ${items.length} session${items.length === 1 ? '' : 's'}`;
   return (
-    <Link to="/you" className="card hub-week" aria-label={`Your week: ${dist(total, U)}, ${runs.length} run${runs.length === 1 ? '' : 's'}, ${duration(Math.round(time))}`}>
-      <div className="stack-sm" style={{ gap: 2 }}>
+    <Link to="/you" className="card hub-week" aria-label={`Your week: ${head}${line ? `. ${line}` : ''}`}>
+      <div className="stack-sm" style={{ gap: 2, minWidth: 0 }}>
         <span className="label">Your week</span>
-        <span className="stat">{dist(total, U)} · {runs.length} run{runs.length === 1 ? '' : 's'} · {duration(Math.round(time))}</span>
+        <span className="stat">{head}</span>
+        {line && <span className="caption">{line}</span>}
       </div>
       <div className="hub-week-bars" aria-hidden="true">
-        {per.map((m, i) => <div key={days[i]} className="hub-week-day"><span className={`hub-week-bar${days[i] === today ? ' today' : ''}${m ? '' : ' empty'}`} style={{ height: m ? `${Math.max(12, (m / max) * 100)}%` : undefined }} /><span className="hub-week-letter">{'MTWTFSS'[i]}</span></div>)}
+        {per.map((p, i) => { const sum = p.reduce((a, x) => a + x.s, 0); return (
+          <div key={days[i]} className="hub-week-day">
+            <span className={`hub-week-bar${days[i] === today ? ' today' : ''}${sum ? '' : ' empty'}`} style={{ height: sum ? `${Math.max(12, (sum / max) * 100)}%` : undefined }}>
+              {p.map((x) => <span key={x.type} style={{ flexGrow: x.s, background: WEEK_COLOR[x.type] }} />)}
+            </span>
+            <span className={`hub-week-letter${days[i] === today ? ' today' : ''}`}>{'MTWTFSS'[i]}</span>
+          </div>
+        ); })}
       </div>
+      {types.length > 0 && <div className="type-bar" aria-hidden="true">{types.map((x) => <span key={x.type} style={{ flexGrow: Math.max(x.seconds, total * 0.02), background: WEEK_COLOR[x.type] }} />)}</div>}
     </Link>
   );
 }
@@ -294,8 +311,9 @@ function PostCard({ post: p, author, people, givers, given, own, onFuego, onComm
   const s = p.stats;
   const challenge = s.type === 'challenge';
   const strength = s.type === 'strength';
+  const cross = s.type === 'cross';
   // A race is just "Race": no training zone next to it
-  const z = s.type && s.type !== 'race' && s.type !== 'challenge' && s.type !== 'strength' ? ZONE_OF[s.type as SessionType] : undefined;
+  const z = s.type && s.type !== 'race' && s.type !== 'challenge' && s.type !== 'strength' && s.type !== 'cross' ? ZONE_OF[s.type as SessionType] : undefined;
   const meta = [hub.whenLine(s.startedAt ?? p.created_at), s.device].filter(Boolean).join(' · ');
   const posted = s.startedAt && s.startedAt.slice(0, 10) !== p.created_at.slice(0, 10) ? `Posted ${ago(p.created_at)}` : undefined;
   const share = async () => {
@@ -340,16 +358,23 @@ function PostCard({ post: p, author, people, givers, given, own, onFuego, onComm
         {strength ? (
           <div className="stack-sm">
             <div className="hub-stats">
-              <div><span className="caption">Time</span><span className="stat">{duration(Math.round(s.movingS))}</span></div>
+              <div><span className="caption">Time</span><span className="stat">{s.hyrox ? duration(Math.round(s.movingS)) : minutesText(s.movingS)}</span></div>
               <div><span className="caption">{s.hyrox ? 'Stations' : 'Exercises'}</span><span className="stat">{s.strength?.exercises ?? 0}</span></div>
               <div><span className="caption">{s.hyrox ? 'Runs' : 'Sets'}</span><span className="stat">{s.strength?.sets ?? 0}</span></div>
             </div>
             {!!s.strength?.top.length && (
               <ul className="hub-strength-box">
-                {s.strength.top.map((x) => <li key={x.name}><span>{x.name}</span><span className="caption">{x.dose}</span></li>)}
+                {s.strength.top.filter((x) => !(s.hyrox && x.name === 'Total')).map((x) => <li key={x.name}><span>{x.name}</span><span className="caption">{x.dose}</span></li>)}
                 {s.strength.exercises > s.strength.top.length && <li className="caption">+ {s.strength.exercises - s.strength.top.length} more</li>}
               </ul>
             )}
+          </div>
+        ) : cross ? (
+          <div className="hub-stats">
+            <div><span className="caption">Time</span><span className="stat">{minutesText(s.movingS)}</span></div>
+            {s.cross?.distanceM ? <div><span className="caption">Distance</span><span className="stat">{dist(s.cross.distanceM, U)}</span></div> : null}
+            {s.cross?.effort ? <div><span className="caption">Effort</span><span className="stat">{s.cross.effort}/10</span></div> : null}
+            {p.show_hr && s.avgHr ? <div><span className="caption">Avg HR</span><span className="stat">{Math.round(s.avgHr)}</span></div> : null}
           </div>
         ) : challenge ? (
           <div className="hub-badge-post">{s.badgeId && (BADGES as readonly string[]).includes(s.badgeId) ? <img className="badge-img badge-img-lg" src={badgeSrc(s.badgeId as BadgeId)} alt="" width={72} height={72} /> : <span className="badge-icon" aria-hidden="true"><Trophy size={26} strokeWidth={2} /></span>}<span className="stack-sm" style={{ gap: 2 }}><span className="label">{(s.badges ?? [])[0] ?? p.title}</span><span className="caption">Completed</span></span></div>

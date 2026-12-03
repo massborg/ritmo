@@ -1296,7 +1296,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const removeLog = (id: string) => {
     // Its Hub post goes with it (a deleted session should not stay up for followers)
     const e = (dataRef.current.profile.log ?? []).find((x) => x.id === id);
-    const postId = e?.strength?.postId ?? e?.hyrox?.postId;
+    const postId = e?.postId ?? e?.strength?.postId ?? e?.hyrox?.postId;
     if (postId) void hubDeletePost(postId).catch(() => {});
     setData((d) => ({ ...d, profile: { ...d.profile, log: (d.profile.log ?? []).filter((x) => x.id !== id) } }));
   };
