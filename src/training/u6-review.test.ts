@@ -90,3 +90,35 @@ describe('a workout hidden inside an easy day (D7.1)', () => {
     expect(out.changes.find((x) => x.id === 'harder:wed')!.summary).toMatch(/keep the next two days truly easy/);
   });
 });
+
+describe('glitch best efforts (D7.2)', () => {
+  // A 15:53 5K race on 8 November; an easy run on 19 October whose GPS jumped
+  const race = runOf('race', '2026-11-08T09:00:00.000Z', [[5, 190.6]], { isRace: true, name: '5K race' });
+  const easy = { ...runOf('oct19', '2026-10-19T07:00:00.000Z', [[12, 275]]), streams: undefined, derived: { v: 1, be: { 400: 54, 1000: 150, 1609: 262, 3000: 558, 5000: 1340 } } } as unknown as Activity;
+  const reps = { ...runOf('reps', '2026-10-27T07:00:00.000Z', [[12, 260]]), streams: undefined, derived: { v: 1, be: { 400: 68, 1000: 176, 1609: 290, 3000: 560 } } } as unknown as Activity;
+
+  it('a best effort over 3% faster than the races predict is left out, and the next best run takes its place', async () => {
+    const { personalBests, leftOutPbs } = await import('./insights');
+    const pbs = personalBests([race, easy, reps]);
+    // 2:30 for 1 km and 4:22 for a mile are faster than a 15:53 runner can run; 2:56 in a session is real
+    expect(pbs.find((p) => p.label === '1 km')).toMatchObject({ activityId: 'reps', timeS: 176 });
+    expect(pbs.find((p) => p.label === '1 mile')).toMatchObject({ activityId: 'reps', timeS: 290 });
+    expect(pbs.find((p) => p.label === '5K')).toMatchObject({ activityId: 'race', fromRace: true });
+    const out = leftOutPbs([race, easy, reps]);
+    expect(out.map((x) => `${x.label} ${x.by}`)).toEqual(['1 km ritmo', '1 mile ritmo']);
+  });
+  it('"Not a real PB" leaves one out by hand, "It is real" brings one back, and with no race nothing is left out', async () => {
+    const { personalBests, leftOutPbs } = await import('./insights');
+    expect(personalBests([easy, reps]).find((p) => p.label === '1 km')).toMatchObject({ activityId: 'oct19' });
+    const marked = { ...reps, noPb: [1000] } as Activity;
+    expect(personalBests([race, easy, marked]).find((p) => p.label === '1 km')).toMatchObject({ activityId: 'race' });
+    expect(leftOutPbs([race, easy, marked]).filter((x) => x.by === 'runner').map((x) => x.activityId)).toEqual(['reps']);
+    const real = { ...easy, okPb: [1000] } as Activity;
+    expect(personalBests([race, real, reps]).find((p) => p.label === '1 km')).toMatchObject({ activityId: 'oct19', timeS: 150 });
+  });
+  it('a rejected effort does not feed fitness either', async () => {
+    const { effortOf } = await import('./derive');
+    expect(effortOf({ ...easy, noPb: [3000] } as Activity, 3000)).toBeUndefined();
+    expect(effortOf(easy, 3000)).toBe(558);
+  });
+});

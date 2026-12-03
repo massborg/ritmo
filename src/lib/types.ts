@@ -70,6 +70,10 @@ export interface Activity {
   isTimeTrial?: boolean; // an all-out test effort, used to unlock full fitness features
   /** The runner said this was not a race (so race detection leaves it alone) */
   notRace?: boolean;
+  /** Best efforts in this run the runner said are not real (a GPS jump), and ones they said are real after Ritmo
+   *  left them out (update 6, D7.2). By distance in whole metres: 1000, 1609, 3000... */
+  noPb?: number[];
+  okPb?: number[];
   /** Parts of the run the runner marked by hand on Splits (update 4): warm-up, stride, interval, recovery or cool-down, by the second each part starts at */
   segmentKinds?: Record<string, 'warmup' | 'stride' | 'run' | 'recovery' | 'cooldown'>;
   /** The planned session this run was logged against ("I've done this run") */

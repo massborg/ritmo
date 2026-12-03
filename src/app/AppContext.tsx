@@ -170,6 +170,7 @@ interface Ctx extends Derived {
   hasFlag: (f: 'run_tab' | 'hub' | 'share_cards' | 'body' | 'garmin' | 'strava') => boolean;
   /** Mark runs as races (true), not races (false), or back to automatic detection (null) */
   setRaceFlag: (ids: string[], race: boolean | null) => void;
+  setPbFlag: (id: string, m: number, real: boolean | null) => void;
   /** Data-quality tools: merge two copies of a run, leave a run out of stats, choose its shoe, correct its distance */
   mergeRuns: (a: Activity, b: Activity) => Promise<string | undefined>;
   setRunHidden: (id: string, hidden: boolean) => void;
@@ -1060,6 +1061,12 @@ export function AppProvider({ children }: { children: ReactNode }) {
     const set = new Set(ids);
     setData((d) => ({ ...d, activities: d.activities.map((a) => (set.has(a.id) ? { ...a, isRace: race === true, notRace: race === false } : a)) }));
   };
+  // A best effort the runner says is not real (a GPS jump), or is real after Ritmo left it out (update 6, D7.2)
+  const setPbFlag = (id: string, m: number, real: boolean | null) => {
+    const k = Math.round(m);
+    const without = (l: number[] | undefined) => { const r = (l ?? []).filter((x) => x !== k); return r.length ? r : undefined; };
+    setData((d) => ({ ...d, activities: d.activities.map((a) => (a.id !== id ? a : { ...a, noPb: real === false ? [...(without(a.noPb) ?? []), k] : without(a.noPb), okPb: real === true ? [...(without(a.okPb) ?? []), k] : without(a.okPb) })) }));
+  };
   const mergeRuns = async (a: Activity, b: Activity) => {
     const { keep, dropId } = combineRuns(a, b);
     try { if (dataRef.current.mode === 'real') await deleteRunsInCloud([dropId]); } catch (e) { return friendlyError(e); }
@@ -1659,7 +1666,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     ...derived, authReady, session, recovering, ready, loadError, data, syncError, legacyOffer, importState, coachBusy,
     retryLoad: () => setReloadKey((k) => k + 1), acceptLegacy, dismissLegacy,
     injuryCheckIn, healInjury, reopenInjury, markSegment,
-    loadSample, startFresh, finishSetup, importFiles, logManualRun, updateProfile, saveRace, deleteRace, logFeedback, buildMyPlan, rebuildMyPlan, restorePreviousPlan, markRebuildSeen, moveSession, setRaceFlag, mergeRuns, setRunHidden, deleteRun, undoableDelete, undoDelete, restoreRun, setRunShoe, answerGear, renameRun, fixRunDistance, resolveGap, editSession, resetSession, updateLog, saveStrength, setStrengthPrefs, saveHyrox, setHyroxPrefs, saveTemplate, scheduleTemplate, moveScheduled, saveCustomExercise, archiveCustomExercise, deleteTemplate, duplicateTemplate, starTemplate, editStrength, fixRunTime, hasFlag, linkRunToSession, skipSession, saveRecordedRun, addBodyCheckin, updateBody, handleMissed, swap, applyCoachProposal, setAdjust, addLog, removeLog, logSaved, undoLog, dismissLogSaved,
+    loadSample, startFresh, finishSetup, importFiles, logManualRun, updateProfile, saveRace, deleteRace, logFeedback, buildMyPlan, rebuildMyPlan, restorePreviousPlan, markRebuildSeen, moveSession, setRaceFlag, setPbFlag, mergeRuns, setRunHidden, deleteRun, undoableDelete, undoDelete, restoreRun, setRunShoe, answerGear, renameRun, fixRunDistance, resolveGap, editSession, resetSession, updateLog, saveStrength, setStrengthPrefs, saveHyrox, setHyroxPrefs, saveTemplate, scheduleTemplate, moveScheduled, saveCustomExercise, archiveCustomExercise, deleteTemplate, duplicateTemplate, starTemplate, editStrength, fixRunTime, hasFlag, linkRunToSession, skipSession, saveRecordedRun, addBodyCheckin, updateBody, handleMissed, swap, applyCoachProposal, setAdjust, addLog, removeLog, logSaved, undoLog, dismissLogSaved,
     reportIllness, clearIllness, analysisFor, sendCoach, clearCoach, exportData, deleteEverything, disconnectSource, connectHealth, syncHealthNow, healthSyncing, connectGarmin, completeGarminConnect, syncGarminNow, garminSyncing, connectStrava, completeStravaConnect, syncStravaNow, stravaSyncing,
     signOut, finishRecovery: () => setRecovering(false), avatarSrc, saveAvatar, deleteAvatar, planProblem, applyPlanOption, dismissPlanProblem: () => setPlanProblem(undefined),
   };

@@ -11,7 +11,9 @@ export function deriveSummary(a: Activity): ActivityDerived | undefined {
 }
 
 /** Best effort over a distance inside a run: from its streams when loaded, otherwise from the stored summary. */
-export function effortOf(a: Activity, m: number): number | undefined {
+export function effortOf(a: Activity, m: number, o: { raw?: boolean } = {}): number | undefined {
+  // A best effort the runner said is not real (a GPS jump) counts nowhere: not in PBs, not in fitness (update 6)
+  if (!o.raw && a.noPb?.includes(Math.round(m))) return undefined;
   if (a.streams?.length) return bestEffort(a.streams, m);
   return a.derived?.be?.[effortKey(m)];
 }

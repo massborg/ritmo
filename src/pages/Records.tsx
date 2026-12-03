@@ -7,16 +7,17 @@ import { useApp } from '../app/AppContext';
 import { AppHeader } from '../components/app';
 import { Sheet } from '../components/inputs';
 import { dist, duration, parseYmd, shortDate } from '../lib/format';
-import { type PB, PB_KIND_LABEL, pbHistory, pbSource, personalBests, racesToReview } from '../training/insights';
+import { type PB, PB_KIND_LABEL, leftOutPbs, pbHistory, pbSource, personalBests, racesToReview } from '../training/insights';
 import { forStats } from '../data/quality';
 import type { Activity } from '../lib/types';
 
 export default function Records() {
-  const { data } = useApp();
+  const { data, setPbFlag } = useApp();
   const acts = useMemo(() => forStats(data.activities), [data.activities]);
   const pbs = useMemo(() => personalBests(acts, data.races), [acts, data.races]);
   const toReview = useMemo(() => racesToReview(acts, data.races), [acts, data.races]);
   const [reviewing, setReviewing] = useState(false);
+  const leftOut = useMemo(() => leftOutPbs(acts, data.races), [acts, data.races]);
   return (
     <div className="stack-lg">
       <AppHeader title="All records" back />
@@ -25,6 +26,23 @@ export default function Records() {
         {pbs.length === 0 && <p className="muted">Personal bests appear once you have run 1 km or more with GPS.</p>}
         <p className="caption">Best times anywhere inside your runs, not only whole runs of that distance, worked out by Ritmo from each run's GPS or watch data. They can differ by a few seconds from Strava's best efforts or an official chip time, which isn't imported. To show an official time on your Hub profile, enter it there as your own. Tap History to see how each one improved.</p>
         <ul className="list">{pbs.map((p) => <PbRow key={p.label} pb={p} />)}</ul>
+        {leftOut.length > 0 && (
+          <details className="stack-sm" data-testid="pb-left-out" open={leftOut.some((x) => x.by === 'runner') || undefined}>
+            <summary className="label">Left out · {leftOut.length}</summary>
+            <p className="caption">Times that look like a GPS jump, not real running: faster than your races say you can run, or marked by you. They count nowhere.</p>
+            <ul className="list">
+              {leftOut.map((x) => (
+                <li key={`${x.activityId}:${x.m}`} className="row-between wrap" style={{ padding: 'var(--s2) 0', gap: 8 }}>
+                  <Link to={`/activity/${x.activityId}`} className="stack-sm" style={{ gap: 0 }}>
+                    <span className="label">{x.label} · {duration(x.timeS)}</span>
+                    <span className="caption">{shortDate(parseYmd(x.date))} · {x.by === 'runner' ? 'you said it is not real' : 'too fast to be real'}</span>
+                  </Link>
+                  <button className="btn btn-small" onClick={() => setPbFlag(x.activityId, x.m, x.by === 'runner' ? null : true)}>It is real</button>
+                </li>
+              ))}
+            </ul>
+          </details>
+        )}
         {toReview.length > 0 && (
           <div className="stack-sm">
             <p className="caption">Ritmo found {toReview.length} run{toReview.length === 1 ? '' : 's'} that look{toReview.length === 1 ? 's' : ''} like {toReview.length === 1 ? 'a race' : 'races'}. Confirming them labels your PBs correctly.</p>
@@ -39,7 +57,7 @@ export default function Records() {
 
 /** One PB, with its history (every time it was improved) folded underneath. */
 function PbRow({ pb }: { pb: PB }) {
-  const { data } = useApp();
+  const { data, setPbFlag } = useApp();
   const [open, setOpen] = useState(false);
   const history = useMemo(() => (open ? pbHistory(forStats(data.activities), pb.m, data.races).reverse() : []), [open, data.activities, data.races, pb.m]);
   return (
@@ -55,6 +73,12 @@ function PbRow({ pb }: { pb: PB }) {
         <ol className="pb-history caption">
           {history.map((h) => <li key={h.activityId}><Link to={`/activity/${h.activityId}`}>{duration(h.timeS)}</Link> · {shortDate(parseYmd(h.date))} · {PB_KIND_LABEL[h.kind]}</li>)}
         </ol>
+      )}
+      {open && pb.basis !== 'official' && (
+        <div className="row-between wrap" style={{ gap: 8, paddingBottom: 'var(--s2)' }}>
+          <span className="caption">Did you really run {duration(pb.timeS)}? GPS jumps can make a time look faster.</span>
+          <button className="btn btn-small" onClick={() => { setPbFlag(pb.activityId, pb.m, false); setOpen(false); }}>Not a real PB</button>
+        </div>
       )}
     </li>
   );

@@ -1,7 +1,7 @@
 // Aggregations: mileage, personal bests, running story, race readiness, pacing and taper guidance.
 import type { Activity, Race } from '../lib/types';
 import { addDays, daysBetween, daysUntil, distanceLabel, parseYmd, RACE_DISTANCES, startOfWeek, toUnit, type Units, ymd, runDay } from '../lib/format';
-import { officialTimeS, predictRace, raceEvidence, vdotFromPerformance } from './fitness';
+import { officialTimeS, predictRace, predictTime, raceEvidence, vdotFromPerformance } from './fitness';
 import { effortOf } from './derive';
 
 export function totalsBy(activities: Activity[], key: (a: Activity) => string): Map<string, { m: number; n: number; s: number }> {
@@ -36,14 +36,82 @@ export const PB_BASIS_LABEL: Record<PbBasis, string> = { official: 'official rac
  * - a race at this distance counts with its finish time as run (not rescaled by the GPS distance): "official race time"
  * - any other run counts with its fastest stretch of that distance (or the whole run, rescaled): "best effort"
  */
-export function timeAt(a: Activity, m: number, races: Race[] = []): { timeS: number; basis: PbBasis; within: boolean; kind: PbKind } | undefined {
+export function timeAt(a: Activity, m: number, races: Race[] = [], check?: PbCheck): { timeS: number; basis: PbBasis; within: boolean; kind: PbKind } | undefined {
+  const x = rawTimeAt(a, m, races);
+  if (!x || x.basis === 'official') return x;
+  // The runner's word comes first, then Ritmo's own check for GPS jumps (update 6, D7.2)
+  const key = Math.round(m);
+  if (a.noPb?.includes(key)) return undefined;
+  if (check && !a.okPb?.includes(key) && check.suspect(a, m, x.timeS, x.kind)) return undefined;
+  return x;
+}
+
+/** The time before any best effort is left out */
+export function rawTimeAt(a: Activity, m: number, races: Race[] = [], raw = false): { timeS: number; basis: PbBasis; within: boolean; kind: PbKind } | undefined {
   const kind: PbKind = a.isTimeTrial ? 'timetrial' : raceEvidence(a, races) ? 'race' : 'training';
   const official = kind === 'race' ? officialTimeS(a, m) : undefined;
   if (official) return { timeS: official, basis: 'official', within: false, kind };
   let t: number | undefined, within = false;
   if (a.distanceM >= m * 0.99 && a.distanceM <= m * 1.03) t = a.movingS * (m / a.distanceM);
-  if (a.distanceM >= m) { const e = effortOf(a, m); if (e && (!t || e < t - 0.5)) { t = e; within = true; } }
+  if (a.distanceM >= m) { const e = effortOf(a, m, { raw }); if (e && (!t || e < t - 0.5)) { t = e; within = true; } }
   return t ? { timeS: Math.round(t), basis: 'effort', within, kind } : undefined;
+}
+
+/** Best efforts that are too fast to be real (update 6, D7.2). A best effort inside a training run is left out when
+ *  it is more than 3% faster than the runner's races and time trials of that time predict. A run whose fastest 400 m
+ *  is impossible that way has a GPS jump in it, so its 1 km and 1 mile bests are left out too unless they are clearly
+ *  slower than predicted. Races and time trials always count. With no race or time trial to compare with, nothing is
+ *  left out: easy runs alone say too little about what the runner can do over 1 km. */
+export interface PbCheck { suspect: (a: Activity, m: number, timeS: number, kind: PbKind) => boolean }
+const DAY = 86400000;
+export function pbCheck(activities: Activity[], races: Race[] = []): PbCheck {
+  // What the runner has shown in races and time trials: [when, VDOT]
+  const shown: [number, number][] = [];
+  for (const a of activities) {
+    if (!(a.isTimeTrial || raceEvidence(a, races)) || a.distanceM < 1500 || a.movingS <= 0) continue;
+    const v = vdotFromPerformance(a.distanceM, a.durationS || a.movingS);
+    if (v > 20 && v < 86) shown.push([new Date(a.startTime).getTime(), v]);
+  }
+  const refs = new Map<string, number | undefined>();
+  const ref = (a: Activity) => {
+    if (refs.has(a.id)) return refs.get(a.id);
+    const t = new Date(a.startTime).getTime();
+    // Fitness moves slowly: the year before the run and the month after it
+    const near = shown.filter(([w]) => w >= t - 365 * DAY && w <= t + 30 * DAY).map(([, v]) => v);
+    const v = near.length ? Math.max(...near) : shown.length ? Math.max(...shown.map(([, x]) => x)) : undefined;
+    refs.set(a.id, v);
+    return v;
+  };
+  const tooFast = (v: number, m: number, timeS: number, margin: number) => timeS < predictTime(v, m) * margin;
+  return {
+    suspect: (a, m, timeS, kind) => {
+      if (kind !== 'training') return false;
+      const v = ref(a);
+      if (!v) return false;
+      if (tooFast(v, m, timeS, 0.97)) return true;
+      const e400 = m <= 1700 ? effortOf(a, 400) : undefined;
+      return !!e400 && tooFast(v, 400, e400, 0.97) && tooFast(v, m, timeS, 1.05);
+    },
+  };
+}
+
+/** Best efforts left out of the personal bests, newest first: by the runner ("Not a real PB") or by Ritmo's check */
+export interface LeftOut { activityId: string; date: string; label: string; m: number; timeS: number; by: 'runner' | 'ritmo' }
+export function leftOutPbs(activities: Activity[], races: Race[] = []): LeftOut[] {
+  const check = pbCheck(activities, races);
+  const best = new Map(personalBests(activities, races).map((p) => [p.m, p.timeS]));
+  const out: LeftOut[] = [];
+  for (const a of activities) for (const d of PB_DISTANCES) {
+    const key = Math.round(d.m);
+    const byRunner = !!a.noPb?.includes(key);
+    if (!byRunner && a.okPb?.includes(key)) continue;
+    const x = rawTimeAt(a, d.m, races, true);
+    if (!x || x.basis === 'official') continue;
+    // Only those that would be the personal best are worth showing
+    if (x.timeS >= (best.get(d.m) ?? Infinity)) continue;
+    if (byRunner || check.suspect(a, d.m, x.timeS, x.kind)) out.push({ activityId: a.id, date: runDay(a.startTime), label: d.label, m: d.m, timeS: x.timeS, by: byRunner ? 'runner' : 'ritmo' });
+  }
+  return out.sort((x, y) => y.date.localeCompare(x.date) || x.m - y.m);
 }
 
 /** How a PB is described: "race", or "best 5K inside a race" when it is the fastest part of a longer run. */
@@ -53,10 +121,11 @@ export const pbSource = (pb: Pick<PB, 'kind' | 'within' | 'label' | 'basis'>) =>
  *  `races` (the runner's calendar) helps label which PBs were set in races. */
 export function personalBests(activities: Activity[], races: Race[] = []): PB[] {
   const out: PB[] = [];
+  const check = pbCheck(activities, races);
   for (const d of PB_DISTANCES) {
     let best: PB | undefined;
     for (const a of activities) {
-      const x = timeAt(a, d.m, races);
+      const x = timeAt(a, d.m, races, check);
       if (x && (!best || x.timeS < best.timeS)) best = { label: d.label, m: d.m, timeS: x.timeS, date: runDay(a.startTime), activityId: a.id, fromRace: x.kind === 'race', kind: x.kind, within: x.within, basis: x.basis };
     }
     if (best) out.push(best);
@@ -69,8 +138,10 @@ export function pbHistory(activities: Activity[], m: number, races: Race[] = [])
   const sorted = [...activities].filter((a) => a.distanceM >= m * 0.98).sort((x, y) => x.startTime.localeCompare(y.startTime));
   const out: Omit<PB, 'label'>[] = [];
   let best = Infinity;
+  // Checked against every run, not only those long enough for this distance (races of any length say what is real)
+  const check = pbCheck(activities, races);
   for (const a of sorted) {
-    const x = timeAt(a, m, races);
+    const x = timeAt(a, m, races, check);
     if (x && x.timeS < best) {
       best = x.timeS;
       out.push({ m, timeS: x.timeS, date: runDay(a.startTime), activityId: a.id, fromRace: x.kind === 'race', kind: x.kind, within: x.within, basis: x.basis });

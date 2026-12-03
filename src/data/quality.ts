@@ -62,7 +62,7 @@ export function combineRuns(x: Activity, y: Activity): { keep: Activity; dropId:
   const [rich, poor] = x.detailScore >= y.detailScore ? [x, y] : [y, x];
   const keep: Activity = {
     ...rich, sourceIds: { ...poor.sourceIds, ...rich.sourceIds },
-    isRace: rich.isRace || poor.isRace, notRace: rich.notRace ?? poor.notRace,
+    isRace: rich.isRace || poor.isRace, notRace: rich.notRace ?? poor.notRace, noPb: rich.noPb ?? poor.noPb, okPb: rich.okPb ?? poor.okPb,
     plannedSessionId: rich.plannedSessionId ?? poor.plannedSessionId, reps: rich.reps ?? poor.reps, media: rich.media ?? poor.media,
     weather: rich.weather ?? poor.weather, shoeId: rich.shoeId ?? poor.shoeId, device: rich.device ?? poor.device,
     name: rich.name !== 'Run' ? rich.name : poor.name, hidden: rich.hidden && poor.hidden ? true : undefined,
