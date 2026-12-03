@@ -374,7 +374,9 @@ function computeDerived(data: AppData): Derived {
   // Heart-rate zones that make easy runs look hard (max HR set too low): one check for every screen
   const hrIssue = paces ? hrCheck(acts, hr, paces.easy[0], today) : undefined;
   // Readiness (brief 4A): worked out once here, so every screen shows the same score, word and sentence
-  const readinessToday = readinessScore({ now: today, series, activities: acts, feedback: data.feedback, profile: data.profile, typeOf, hidden: hiddenOf, zones, paces, todaySession, race: aRace, simple: !stage.predictions, hrSuspect: !!hrIssue });
+  // The race the taper is for: the next A or B race in the coming week, before the main race further out (update 6)
+  const taperRace = upcoming.find((r) => r.priority !== 'C' && daysBetween(today, parseYmd(r.date)) <= 7);
+  const readinessToday = readinessScore({ now: today, series, activities: acts, feedback: data.feedback, profile: data.profile, typeOf, hidden: hiddenOf, zones, paces, todaySession, race: taperRace ?? aRace, simple: !stage.predictions, hrSuspect: !!hrIssue });
   // While an injury is looked after, readiness never says "Ready for hard" (update 4): capped at "Easy day"
   const injuredNow = data.mode === 'real' ? injuryMode(data.profile.body, today) : undefined;
   if (injuredNow && readinessToday.band === 'hard') Object.assign(readinessToday, { band: 'easy', word: 'Easy day', capped: 'injury', line: 'Easy day, capped by injury.', summary: `Your numbers are good, but your ${injuredNow} is still being looked after, so today stays easy. ${readinessToday.summary.replace(/\s*Nothing is holding you back\.?/, '')}`.trim(), swap: undefined });

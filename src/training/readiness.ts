@@ -34,6 +34,8 @@ export interface ReadinessScore {
   score?: number;
   band: ReadinessBand;
   word: string;
+  /** Set in the 7 days before an A or B race (update 6): the word and line are the taper's, whatever the score */
+  taper?: { days: number; race: string };
   /** Eight words at most, for the strip */
   line: string;
   /** Two short sentences, for the breakdown */
@@ -211,6 +213,18 @@ export function readinessScore(o: {
     swap = { kind: 'easy', sessionId: s.id, label: 'Swap to easy', km };
   }
   const lessAccurate = !ci || !!o.simple;
+  // The 7 days before an A or B race (update 6, D7.3): whatever the score, the advice is the taper's. A high score
+  // is not a reason to train hard now, and a low one is normal after the last sessions. Illness and warning signs
+  // keep their own words.
+  const taper = o.race && o.race.priority !== 'C' && daysToRace != null && daysToRace >= 1 && daysToRace <= 7 && !redFlag && !ill;
+  if (taper) {
+    const inDays = `Race in ${daysToRace} day${daysToRace === 1 ? '' : 's'}`;
+    const taperLine = doneToday ? `${inDays}: today's work is done.`
+      : s?.type === 'rest' || !s ? `${inDays}: rest and stay fresh.`
+        : quality ? `${inDays}: short and sharp only.` : `${inDays}: keep it easy.`;
+    const taperLead = `${o.race!.name} is in ${daysToRace} day${daysToRace === 1 ? '' : 's'}. The training is done: nothing you add now makes you fitter by race day, and fresh legs matter most.`;
+    return { score, band, word: 'Taper: keep it easy', line: taperLine, summary: `${taperLead}${worst && worst.key !== 'race' ? ` ${worst.explain}` : ''}`, factors, baseline: READINESS_BASELINE, lessAccurate, swap, taper: { days: daysToRace!, race: o.race!.name } };
+  }
   return { score, band, word: BAND_WORD[band], line, summary, factors, baseline: READINESS_BASELINE, lessAccurate, swap };
 }
 

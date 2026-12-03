@@ -122,3 +122,29 @@ describe('glitch best efforts (D7.2)', () => {
     expect(effortOf(easy, 3000)).toBe(558);
   });
 });
+
+describe('taper-aware readiness (D7.3)', () => {
+  const now = new Date('2026-12-02T07:30:00.000Z');
+  const series: LoadDay[] = [{ date: '2026-12-02', load: 0, ctl: 60, atl: 45, tsb: 15 }];
+  const race = (date: string, priority: 'A' | 'B' | 'C') => ({ id: 'r', name: 'Valencia 10K', date, distanceM: 10000, priority }) as never;
+  const base = { now, series, activities: [easy8], feedback: [], profile, typeOf: () => 'easy' as const, paces };
+  it('in the 7 days before an A or B race the label is the taper, whatever the score', () => {
+    for (const p of ['A', 'B'] as const) {
+      const r = readinessScore({ ...base, race: race('2026-12-06', p) });
+      expect(r.word).toBe('Taper: keep it easy');
+      expect(r.line).toBe('Race in 4 days: rest and stay fresh.');
+      expect(r.summary).toMatch(/^Valencia 10K is in 4 days\. The training is done/);
+      expect(r.taper).toEqual({ days: 4, race: 'Valencia 10K' });
+      expect(r.line.split(' ').length).toBeLessThanOrEqual(8);
+    }
+    expect(readinessScore({ ...base, race: race('2026-12-03', 'A') }).line).toBe('Race in 1 day: rest and stay fresh.');
+  });
+  it('not for a C race, a race more than a week away, race day itself, or while unwell', () => {
+    expect(readinessScore({ ...base, race: race('2026-12-06', 'C') }).taper).toBeUndefined();
+    expect(readinessScore({ ...base, race: race('2026-12-10', 'A') }).taper).toBeUndefined();
+    expect(readinessScore({ ...base, race: race('2026-12-02', 'A') }).taper).toBeUndefined();
+    const ill = readinessScore({ ...base, race: race('2026-12-06', 'A'), profile: { ...profile, illnessUntil: '2026-12-03' } as Profile });
+    expect(ill.taper).toBeUndefined();
+    expect(ill.word).not.toBe('Taper: keep it easy');
+  });
+});
